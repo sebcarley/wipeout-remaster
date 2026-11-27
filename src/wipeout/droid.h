@@ -27,6 +27,9 @@ typedef struct droid_t {
 	sfx_t *sfx_tractor;
 } droid_t;
 
+// Advance the droid's light cycle by one frame. Once per frame, before the
+// world is drawn; droid_draw changes nothing and may be called twice.
+void droid_animate(droid_t *droid);
 void droid_draw(droid_t *droid);
 
 void droid_load(void);

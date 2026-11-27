@@ -2,6 +2,7 @@
 #include "../mem.h"
 #include "../system.h"
 #include "../utils.h"
+#include "../render.h"
 
 #include "object.h"
 #include "track.h"
@@ -23,10 +24,20 @@ void droid_load(void) {
 }
 
 void droid_init(droid_t *droid, ship_t *ship) {
+	// The original marks the section the droid starts over with SECTION_JUMP.
+	// WipEout 2097's tracks (2097 TRACK) mark none, and this walk went round
+	// the lap for ever: it is bounded now, and falls back to the start line.
 	droid->section = g.track.sections;
-
-	while (flags_not(droid->section->flags, SECTION_JUMP)) {
+	int steps = 0;
+	while (flags_not(droid->section->flags, SECTION_JUMP) && steps < g.track.section_count) {
 		droid->section = droid->section->next;
+		steps++;
+	}
+	if (steps == g.track.section_count) {
+		droid->section = g.track.sections;
+		for (int i = 0; i < (int)race_circuit_settings()->start_line_pos; i++) {
+			droid->section = droid->section->next;
+		}
 	}
 
 	droid->position = vec3_add(ship->position, vec3(0, -200, 0));
@@ -44,7 +55,16 @@ void droid_init(droid_t *droid, ship_t *ship) {
 	flags_rm(droid->sfx_tractor->flags, SFX_PLAY);
 }
 
-void droid_draw(droid_t *droid) {
+// The droid's lights: the colour cycle advanced by one frame and written into
+// the model's vertex colours. ONCE PER FRAME, from race_draw before the world
+// is drawn - never from droid_draw, which the shadow prepass calls a second
+// time: with the advance inside the draw, the second call ran the lights at
+// double speed and left its colours behind (measured, the REMASTER identity
+// gate went from mean 0.031 to 0.152). And not from droid_update either, which
+// the fixed step runs per 1/240 s slice whose sum is not exactly the frame -
+// that would have moved the colour phase on both renderers, CLASSIC included.
+// Here it sees the same frame tick it always did.
+void droid_animate(droid_t *droid) {
 	droid->cycle_timer += system_tick() * M_PI * 2;
 
 	Prm prm = {.primitive = droid_model->primitives};
@@ -107,9 +127,16 @@ void droid_draw(droid_t *droid) {
 				break;
 		}
 	}
+}
 
+// Draws and changes nothing, so it is safe to call twice in a frame.
+void droid_draw(droid_t *droid) {
 	mat4_set_translation(&droid->mat, droid->position);
 	mat4_set_yaw_pitch_roll(&droid->mat, droid->angle);
+	// Lit by the scene's light on the photoreal path (flat normals per
+	// triangle, as the hulls are): unlit, it kept its painted daylight level
+	// and glowed at night (the author, 9 Oct). GL and CLASSIC keep it unlit.
+	droid_model->lit = render_photoreal();
 	object_draw(droid_model, &droid->mat);
 }
 
@@ -149,7 +176,18 @@ void droid_update_intro(droid_t *droid, ship_t *ship) {
 		droid->angular_velocity.y = (8.0 / 4096.0) * M_PI * 2 * 30;
 	}
 
-	if (droid->update_timer <= 0) {
+	// A rescue outranks the arrival flyby. This intro runs for
+	// DROID_UPDATE_TIME_INITIAL - 26.7 seconds from race_start, of which about
+	// 15 elapse during the countdown, leaving roughly the first 12 seconds of
+	// actual racing covered by it. Nothing in the intro reads the ship, and
+	// SHIP_IN_RESCUE is only ever noticed by droid_update_idle below; worse, the
+	// ship cannot leave ship_player_update_rescue until the droid sets
+	// SHIP_IN_TOW, which only droid_update_rescue does. So a player who fell off
+	// the track early sat frozen, waiting out an animation. Measured on Altima
+	// before this line existed: a rescue at GO+6s took 14.95s against a normal
+	// 8-9s. Ending the intro here costs nothing - it is cosmetic, and idle picks
+	// the rescue up on the next frame and teleports the droid in.
+	if (droid->update_timer <= 0 || flags_is(ship->flags, SHIP_IN_RESCUE)) {
 		droid->update_timer = DROID_UPDATE_TIME_INITIAL;
 		droid->update_func = droid_update_idle;
 		droid->position.x = droid->section->center.x;

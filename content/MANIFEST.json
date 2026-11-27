@@ -1,0 +1,793 @@
+{
+	"batch": "A0",
+	"purpose": "PHOTOREAL.md M3: the sandstone family and the road deck, so light is never judged on painted 1995 shading.",
+	"source": "Poly Haven",
+	"licence": "CC0 1.0 Universal (public domain dedication)",
+	"fetched": "2026-09-21",
+	"approved_by": "the author, 2026-09-21, 4K",
+	"note": "Diffuse, nor_gl, arm and Displacement per asset. arm packs ambient occlusion, roughness and metalness into one texture, which is one sample instead of three; nor_gl is the OpenGL/Metal normal convention (+Y up), NOT nor_dx.",
+	"total_bytes": 163931855,
+	"files": [
+		{
+			"asset": "sandstone_cracks",
+			"map": "Diffuse",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/sandstone_cracks/sandstone_cracks_diff_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_cracks/sandstone_cracks_diff_4k.jpg",
+			"size": 10806433,
+			"md5": "d4b60a31c9bb15e9d1b20dc8028b9b80"
+		},
+		{
+			"asset": "sandstone_cracks",
+			"map": "nor_gl",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/sandstone_cracks/sandstone_cracks_nor_gl_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_cracks/sandstone_cracks_nor_gl_4k.jpg",
+			"size": 12983586,
+			"md5": "1f23869cfa91ec99508f004de82d0b84"
+		},
+		{
+			"asset": "sandstone_cracks",
+			"map": "arm",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/sandstone_cracks/sandstone_cracks_arm_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_cracks/sandstone_cracks_arm_4k.jpg",
+			"size": 3728233,
+			"md5": "8f5c01bcff2ae3486f0c3f1800893bf8"
+		},
+		{
+			"asset": "sandstone_cracks",
+			"map": "Displacement",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/sandstone_cracks/sandstone_cracks_disp_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/sandstone_cracks/sandstone_cracks_disp_4k.jpg",
+			"size": 1771188,
+			"md5": "1477bf926ba21be4512ecd5d3e2af5ff"
+		},
+		{
+			"asset": "rock_face_03",
+			"map": "Diffuse",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/rock_face_03/rock_face_03_diff_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_face_03/rock_face_03_diff_4k.jpg",
+			"size": 15319503,
+			"md5": "50105980b509029b9040f43b1f6ddc71"
+		},
+		{
+			"asset": "rock_face_03",
+			"map": "nor_gl",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/rock_face_03/rock_face_03_nor_gl_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_face_03/rock_face_03_nor_gl_4k.jpg",
+			"size": 16283883,
+			"md5": "2408a373765c41a7a3762933ea67f5b0"
+		},
+		{
+			"asset": "rock_face_03",
+			"map": "arm",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/rock_face_03/rock_face_03_arm_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_face_03/rock_face_03_arm_4k.jpg",
+			"size": 12740820,
+			"md5": "9c0157d5fe76966bdd0dfce965e14ad2"
+		},
+		{
+			"asset": "rock_face_03",
+			"map": "Displacement",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/rock_face_03/rock_face_03_disp_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_face_03/rock_face_03_disp_4k.jpg",
+			"size": 2365155,
+			"md5": "00b989230994ee1b893cc30bf4859943"
+		},
+		{
+			"asset": "red_sand",
+			"map": "Diffuse",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/red_sand/red_sand_diff_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_sand/red_sand_diff_4k.jpg",
+			"size": 9793299,
+			"md5": "be4c7accd8aafbac840e9926da416e46"
+		},
+		{
+			"asset": "red_sand",
+			"map": "nor_gl",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/red_sand/red_sand_nor_gl_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_sand/red_sand_nor_gl_4k.jpg",
+			"size": 17788030,
+			"md5": "51629cfc4aa2dd1e7a1289c8688db718"
+		},
+		{
+			"asset": "red_sand",
+			"map": "arm",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/red_sand/red_sand_arm_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_sand/red_sand_arm_4k.jpg",
+			"size": 11859406,
+			"md5": "04139946b60e202260713824f29c4af9"
+		},
+		{
+			"asset": "red_sand",
+			"map": "Displacement",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/red_sand/red_sand_disp_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_sand/red_sand_disp_4k.jpg",
+			"size": 4785647,
+			"md5": "05c2b05be21efe02b6ff80540d043ffe"
+		},
+		{
+			"asset": "asphalt_track",
+			"map": "Diffuse",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/asphalt_track/asphalt_track_diff_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/asphalt_track/asphalt_track_diff_4k.jpg",
+			"size": 14847841,
+			"md5": "173f5f31c51f9d432931b3f17c734d3c"
+		},
+		{
+			"asset": "asphalt_track",
+			"map": "nor_gl",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/asphalt_track/asphalt_track_nor_gl_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/asphalt_track/asphalt_track_nor_gl_4k.jpg",
+			"size": 15267669,
+			"md5": "b1330784382948d82765709a1c1390e9"
+		},
+		{
+			"asset": "asphalt_track",
+			"map": "arm",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/asphalt_track/asphalt_track_arm_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/asphalt_track/asphalt_track_arm_4k.jpg",
+			"size": 10594366,
+			"md5": "d428dd6753ba7fe6877852196d641813"
+		},
+		{
+			"asset": "asphalt_track",
+			"map": "Displacement",
+			"res": "4k",
+			"format": "jpg",
+			"path": "materials/asphalt_track/asphalt_track_disp_4k.jpg",
+			"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/asphalt_track/asphalt_track_disp_4k.jpg",
+			"size": 2996796,
+			"md5": "5030513f53caeae6f2f8fd81f0c9ea5a"
+		}
+	],
+	"later_batches": [
+		{
+			"batch": "A1",
+			"purpose": "ALTIMA_REMASTER.md Session 1: Altima VII's pine-forest ground and grey mountain rock. The road reuses asphalt_track from A0, made darker and smoother by the pack.",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-09",
+			"approved_by": "the author, 2026-10-09, 4K (forest + rock, road reused)",
+			"total_bytes": 95665258,
+			"files": [
+				{
+					"asset": "forest_ground_04",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/forest_ground_04/forest_ground_04_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_ground_04/forest_ground_04_diff_4k.jpg",
+					"size": 16611792,
+					"md5": "68d76337ff8aebe1853dd20783b26008"
+				},
+				{
+					"asset": "forest_ground_04",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/forest_ground_04/forest_ground_04_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_ground_04/forest_ground_04_nor_gl_4k.jpg",
+					"size": 19420073,
+					"md5": "b0241bdb8f7a3cb6b9bfe9ccc01903a0"
+				},
+				{
+					"asset": "forest_ground_04",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/forest_ground_04/forest_ground_04_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_ground_04/forest_ground_04_arm_4k.jpg",
+					"size": 12202613,
+					"md5": "351fc373d8816b52a355cead709a8532"
+				},
+				{
+					"asset": "forest_ground_04",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/forest_ground_04/forest_ground_04_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_ground_04/forest_ground_04_disp_4k.jpg",
+					"size": 2016873,
+					"md5": "0bff37428785a95fcea9e8f5a379a25a"
+				},
+				{
+					"asset": "lichen_rock",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/lichen_rock/lichen_rock_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/lichen_rock/lichen_rock_diff_4k.jpg",
+					"size": 14408710,
+					"md5": "75592225aac679f0b8e14abf25825b7c"
+				},
+				{
+					"asset": "lichen_rock",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/lichen_rock/lichen_rock_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/lichen_rock/lichen_rock_nor_gl_4k.jpg",
+					"size": 17843623,
+					"md5": "9184702586dc5dbaf3bac4f006a1c684"
+				},
+				{
+					"asset": "lichen_rock",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/lichen_rock/lichen_rock_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/lichen_rock/lichen_rock_arm_4k.jpg",
+					"size": 10349695,
+					"md5": "eb40da78884a52406eab893aa9de422c"
+				},
+				{
+					"asset": "lichen_rock",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/lichen_rock/lichen_rock_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/lichen_rock/lichen_rock_disp_4k.jpg",
+					"size": 2811879,
+					"md5": "3685b69d04dc9f518cda0aa404d5db0f"
+				}
+			]
+		},
+		{
+			"batch": "A2",
+			"purpose": "ALTIMA_REMASTER.md Session 5: a pale stratified cliff for Altima's outside rock, so the material meets the pale 1995 cut-cliff painting without a harsh line (the author, session 4).",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-10",
+			"approved_by": "the author, 2026-10-10, 4K (marble_cliff_04, recommended of four)",
+			"total_bytes": 35739848,
+			"files": [
+				{
+					"asset": "marble_cliff_04",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/marble_cliff_04/marble_cliff_04_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_cliff_04/marble_cliff_04_diff_4k.jpg",
+					"size": 13089990,
+					"md5": "e1a03f0c0784ea1d1beeaebd90f2de63"
+				},
+				{
+					"asset": "marble_cliff_04",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/marble_cliff_04/marble_cliff_04_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_cliff_04/marble_cliff_04_nor_gl_4k.jpg",
+					"size": 10502112,
+					"md5": "e02bec71bc53e60d0f55b60504949059"
+				},
+				{
+					"asset": "marble_cliff_04",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/marble_cliff_04/marble_cliff_04_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_cliff_04/marble_cliff_04_arm_4k.jpg",
+					"size": 10493165,
+					"md5": "561e86bd9df6a1233fbffd6159f8b4f3"
+				},
+				{
+					"asset": "marble_cliff_04",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/marble_cliff_04/marble_cliff_04_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_cliff_04/marble_cliff_04_disp_4k.jpg",
+					"size": 1654581,
+					"md5": "1a4e8517d08173344520f8c294a2d65d"
+				}
+			]
+		},
+		{
+			"batch": "A3",
+			"purpose": "KORODERA_REMASTER.md session 1: factory brick, repainted rusty metal and dark ballast ground for the industrial circuit.",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-11",
+			"approved_by": "the author, 2026-10-11, 4K (the recommended three)",
+			"total_bytes": 90948270,
+			"files": [
+				{
+					"asset": "factory_brick",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/factory_brick/factory_brick_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/factory_brick/factory_brick_diff_4k.jpg",
+					"size": 15560290,
+					"md5": "db32cce5cffe850630499d20afa9a774"
+				},
+				{
+					"asset": "factory_brick",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/factory_brick/factory_brick_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/factory_brick/factory_brick_nor_gl_4k.jpg",
+					"size": 19321836,
+					"md5": "11072059183a9b868407ce50a389f800"
+				},
+				{
+					"asset": "factory_brick",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/factory_brick/factory_brick_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/factory_brick/factory_brick_arm_4k.jpg",
+					"size": 17920322,
+					"md5": "c881e53eaae67fa3265eab3c05d38e63"
+				},
+				{
+					"asset": "factory_brick",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/factory_brick/factory_brick_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/factory_brick/factory_brick_disp_4k.jpg",
+					"size": 2997834,
+					"md5": "2c6c2025a495af6f34018e760487bc6b"
+				},
+				{
+					"asset": "rusty_metal_02",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/rusty_metal_02/rusty_metal_02_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rusty_metal_02/rusty_metal_02_diff_4k.jpg",
+					"size": 6794718,
+					"md5": "6a91641fad92a869d9c262837169f84a"
+				},
+				{
+					"asset": "rusty_metal_02",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/rusty_metal_02/rusty_metal_02_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rusty_metal_02/rusty_metal_02_nor_gl_4k.jpg",
+					"size": 3569260,
+					"md5": "e7fb5ed66d0901cc2ed0eaf6fd11991b"
+				},
+				{
+					"asset": "rusty_metal_02",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/rusty_metal_02/rusty_metal_02_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rusty_metal_02/rusty_metal_02_arm_4k.jpg",
+					"size": 3648302,
+					"md5": "f6dd623552e2ca66bd1618b86644b1a5"
+				},
+				{
+					"asset": "rusty_metal_02",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/rusty_metal_02/rusty_metal_02_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rusty_metal_02/rusty_metal_02_disp_4k.jpg",
+					"size": 2248718,
+					"md5": "911ee116e8bb50a163b8118d8128ff6a"
+				},
+				{
+					"asset": "terrain_red_01",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/terrain_red_01/terrain_red_01_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/terrain_red_01/terrain_red_01_diff_4k.jpg",
+					"size": 5663559,
+					"md5": "354fe84df180e43aa3950a0d87940ecd"
+				},
+				{
+					"asset": "terrain_red_01",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/terrain_red_01/terrain_red_01_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/terrain_red_01/terrain_red_01_nor_gl_4k.jpg",
+					"size": 8403276,
+					"md5": "6e9a0f630dd3a65ea48fa92e4219fa1c"
+				},
+				{
+					"asset": "terrain_red_01",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/terrain_red_01/terrain_red_01_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/terrain_red_01/terrain_red_01_arm_4k.jpg",
+					"size": 3461880,
+					"md5": "c119684cc8dd5ffec895dd04decea44c"
+				},
+				{
+					"asset": "terrain_red_01",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/terrain_red_01/terrain_red_01_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/terrain_red_01/terrain_red_01_disp_4k.jpg",
+					"size": 1358275,
+					"md5": "9d8b72a6673b1f84e7ffc5fee36e3c31"
+				}
+			]
+		},
+		{
+			"batch": "A4",
+			"purpose": "TERRAMAX_REMASTER.md session 1: smooth cast concrete, lawn and clean painted steel cladding for the clean, modern European circuit.",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-11",
+			"approved_by": "the author, 2026-10-11, 4K (the recommended three)",
+			"total_bytes": 114030185,
+			"files": [
+				{
+					"asset": "concrete_wall_008",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/concrete_wall_008/concrete_wall_008_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_wall_008/concrete_wall_008_diff_4k.jpg",
+					"size": 11173378,
+					"md5": "1dd6f4682c932eceabd934a1b2997fe7"
+				},
+				{
+					"asset": "concrete_wall_008",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/concrete_wall_008/concrete_wall_008_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_wall_008/concrete_wall_008_nor_gl_4k.jpg",
+					"size": 9299355,
+					"md5": "33a8d5b8f3432305444707595fb3e679"
+				},
+				{
+					"asset": "concrete_wall_008",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/concrete_wall_008/concrete_wall_008_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_wall_008/concrete_wall_008_arm_4k.jpg",
+					"size": 9101975,
+					"md5": "217f7248c0624a0ed24672d6c4946620"
+				},
+				{
+					"asset": "concrete_wall_008",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/concrete_wall_008/concrete_wall_008_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/concrete_wall_008/concrete_wall_008_disp_4k.jpg",
+					"size": 2326764,
+					"md5": "fe221d3feb025adb10f96ef39ce8240e"
+				},
+				{
+					"asset": "leafy_grass",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/leafy_grass/leafy_grass_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/leafy_grass/leafy_grass_diff_4k.jpg",
+					"size": 18554565,
+					"md5": "d991caaf9c2e333a5a684faab488cbb9"
+				},
+				{
+					"asset": "leafy_grass",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/leafy_grass/leafy_grass_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/leafy_grass/leafy_grass_nor_gl_4k.jpg",
+					"size": 23240822,
+					"md5": "de86cbc9e3fad8674b007b3c5d0c34cb"
+				},
+				{
+					"asset": "leafy_grass",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/leafy_grass/leafy_grass_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/leafy_grass/leafy_grass_arm_4k.jpg",
+					"size": 15718493,
+					"md5": "916b87840bd6f53fe78c99ce8370162b"
+				},
+				{
+					"asset": "leafy_grass",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/leafy_grass/leafy_grass_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/leafy_grass/leafy_grass_disp_4k.jpg",
+					"size": 7868980,
+					"md5": "26956b1c271c44c1f9a55fb7e9104d33"
+				},
+				{
+					"asset": "blue_metal_plate",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_diff_4k.jpg",
+					"size": 5753951,
+					"md5": "50d428a4c90d0c1a158e7b9d6521d624"
+				},
+				{
+					"asset": "blue_metal_plate",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_nor_gl_4k.jpg",
+					"size": 4223201,
+					"md5": "c4c373600e42e664267c6abcef15a90a"
+				},
+				{
+					"asset": "blue_metal_plate",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_arm_4k.jpg",
+					"size": 6396167,
+					"md5": "51df65757204aaee818508e7eda6ef48"
+				},
+				{
+					"asset": "blue_metal_plate",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/blue_metal_plate/blue_metal_plate_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/blue_metal_plate/blue_metal_plate_disp_4k.jpg",
+					"size": 372534,
+					"md5": "606e84188bdea0de8a1fb1263358496f"
+				}
+			]
+		},
+		{
+			"batch": "A5",
+			"purpose": "KARBONIS_REMASTER.md session 1: mossy dark rock for the Japanese mountain circuit.",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-12",
+			"approved_by": "the author, 2026-10-12, 4K (mossy_rock only, of three offered)",
+			"total_bytes": 50480769,
+			"files": [
+				{
+					"asset": "mossy_rock",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/mossy_rock/mossy_rock_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mossy_rock/mossy_rock_diff_4k.jpg",
+					"size": 16932614,
+					"md5": "c9374b25a241c712aa86c2d24ec5329a"
+				},
+				{
+					"asset": "mossy_rock",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/mossy_rock/mossy_rock_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mossy_rock/mossy_rock_nor_gl_4k.jpg",
+					"size": 16639355,
+					"md5": "6c5150d647f8803499f820d61482eb37"
+				},
+				{
+					"asset": "mossy_rock",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/mossy_rock/mossy_rock_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mossy_rock/mossy_rock_arm_4k.jpg",
+					"size": 15011150,
+					"md5": "c3d437e4f6d81178dfdf931afc664c66"
+				},
+				{
+					"asset": "mossy_rock",
+					"map": "Displacement",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/mossy_rock/mossy_rock_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mossy_rock/mossy_rock_disp_4k.jpg",
+					"size": 1897650,
+					"md5": "7bb6b2458470e395286bb2c033c9cf9f"
+				}
+			]
+		},
+		{
+			"batch": "A6",
+			"purpose": "SILVERSTREAM_REMASTER.md session 1: powdery snowfield for the arctic circuit's banks, cliffs and terrain.",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-12",
+			"approved_by": "the author, 2026-10-12, 4K (snow_02 only, of four offered)",
+			"total_bytes": 24032042,
+			"files": [
+				{
+					"asset": "snow_02",
+					"map": "Diffuse",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/snow_02/snow_02_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/snow_02/snow_02_diff_4k.jpg",
+					"size": 4537020,
+					"md5": "6d516278de635715a36cf87ef7facdad"
+				},
+				{
+					"asset": "snow_02",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/snow_02/snow_02_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/snow_02/snow_02_nor_gl_4k.jpg",
+					"size": 17571435,
+					"md5": "2e43c060a446cc0996a17afbf9fb4626"
+				},
+				{
+					"asset": "snow_02",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/snow_02/snow_02_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/snow_02/snow_02_arm_4k.jpg",
+					"size": 1923587,
+					"md5": "f79527674f9ca9b6982f76912e9095d6"
+				}
+			]
+		},
+		{
+			"batch": "A7",
+			"purpose": "CINEMATIC 3D near trees (18 Oct): bark for the trunks; pine-needle bundles and maple leaves composited at load into branch and leaf-cluster cards.",
+			"source": "ambientCG",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-18",
+			"approved_by": "the author, 2026-10-18, 1K JPG (option A of three)",
+			"note": "Downloaded as the three 1K-JPG zips; only the colour and opacity maps are kept. The zips' other maps (normal, roughness, displacement, AO) and their .blend/.usdc/.mtlx files are not used.",
+			"total_bytes": 2738699,
+			"files": [
+				{
+					"asset": "PineNeedles001",
+					"map": "Color",
+					"res": "1k",
+					"format": "jpg",
+					"path": "trees/PineNeedles001_1K-JPG_Color.jpg",
+					"url": "https://ambientcg.com/get?file=PineNeedles001_1K-JPG.zip",
+					"from_zip": "PineNeedles001_1K-JPG.zip",
+					"zip_size": 4105317,
+					"size": 362793,
+					"md5": "e455aed04519a1cba637ee94abc9ee80"
+				},
+				{
+					"asset": "PineNeedles001",
+					"map": "Opacity",
+					"res": "1k",
+					"format": "jpg",
+					"path": "trees/PineNeedles001_1K-JPG_Opacity.jpg",
+					"url": "https://ambientcg.com/get?file=PineNeedles001_1K-JPG.zip",
+					"from_zip": "PineNeedles001_1K-JPG.zip",
+					"zip_size": 4105317,
+					"size": 115762,
+					"md5": "f05f26ec593a0a8c6de7ab521c1b4df7"
+				},
+				{
+					"asset": "LeafSet010",
+					"map": "Color",
+					"res": "1k",
+					"format": "jpg",
+					"path": "trees/LeafSet010_1K-JPG_Color.jpg",
+					"url": "https://ambientcg.com/get?file=LeafSet010_1K-JPG.zip",
+					"from_zip": "LeafSet010_1K-JPG.zip",
+					"zip_size": 3862076,
+					"size": 507696,
+					"md5": "0893ba2afa015795b098411542b38640"
+				},
+				{
+					"asset": "LeafSet010",
+					"map": "Opacity",
+					"res": "1k",
+					"format": "jpg",
+					"path": "trees/LeafSet010_1K-JPG_Opacity.jpg",
+					"url": "https://ambientcg.com/get?file=LeafSet010_1K-JPG.zip",
+					"from_zip": "LeafSet010_1K-JPG.zip",
+					"zip_size": 3862076,
+					"size": 79134,
+					"md5": "572387d0aa8c096dd242ba160fce3938"
+				},
+				{
+					"asset": "Bark014",
+					"map": "Color",
+					"res": "1k",
+					"format": "jpg",
+					"path": "trees/Bark014_1K-JPG_Color.jpg",
+					"url": "https://ambientcg.com/get?file=Bark014_1K-JPG.zip",
+					"from_zip": "Bark014_1K-JPG.zip",
+					"zip_size": 8700607,
+					"size": 1673314,
+					"md5": "ae7b38c170c67a1642fc6feef9345ba5"
+				}
+			]
+		},
+		{
+			"batch": "A8",
+			"purpose": "XL_REMASTER.md D2: weathered wooden planks for the 2097 circuits' plank huts, fences and boards (Valparaiso first).",
+			"source": "Poly Haven",
+			"licence": "CC0 1.0 Universal (public domain dedication)",
+			"fetched": "2026-10-25",
+			"approved_by": "the author, 2026-10-25 (D2: \"yes download\"), 4K",
+			"total_bytes": 36256826,
+			"files": [
+				{
+					"asset": "weathered_planks",
+					"map": "diff",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/weathered_planks/weathered_planks_diff_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/weathered_planks/weathered_planks_diff_4k.jpg",
+					"size": 9162106,
+					"md5": "8b6cf9442022646e8d94797afcc808cf"
+				},
+				{
+					"asset": "weathered_planks",
+					"map": "nor_gl",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/weathered_planks/weathered_planks_nor_gl_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/weathered_planks/weathered_planks_nor_gl_4k.jpg",
+					"size": 14750434,
+					"md5": "d119bf82bf49b98b905a9989e5d6af00"
+				},
+				{
+					"asset": "weathered_planks",
+					"map": "arm",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/weathered_planks/weathered_planks_arm_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/weathered_planks/weathered_planks_arm_4k.jpg",
+					"size": 10219118,
+					"md5": "3e8fa08916a3935b40bb3fd58c7b6f64"
+				},
+				{
+					"asset": "weathered_planks",
+					"map": "disp",
+					"res": "4k",
+					"format": "jpg",
+					"path": "materials/weathered_planks/weathered_planks_disp_4k.jpg",
+					"url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/weathered_planks/weathered_planks_disp_4k.jpg",
+					"size": 2125168,
+					"md5": "9dc0c26226ce74c46eec3b7e471ab457"
+				}
+			]
+		}
+	]
+}

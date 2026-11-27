@@ -1,6 +1,19 @@
 cmake_minimum_required(VERSION 3.13 FATAL_ERROR)
 project(wipeout-rewrite)
 
+# Objective-C, for the Metal backend (PHOTOREAL.md). Harmless elsewhere: no .m
+# is added to the target off Apple.
+if(APPLE)
+	enable_language(OBJC)
+endif()
+
+# ONE BUILD (15 Nov 2026; the author: "I'm not sure we need a separate release and
+# debug. This is a personal project we are continuously improving"). The Debug
+# configuration - what Cmd+R runs, and what every tool in test/ runs - is
+# optimised, with symbols. There is no second binary to keep in step.
+set(CMAKE_C_FLAGS_DEBUG "-g -O2" CACHE STRING "" FORCE)
+set(CMAKE_OBJC_FLAGS_DEBUG "-g -O2" CACHE STRING "" FORCE)
+
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "In-tree builds are not allowed.")
 endif()
@@ -50,6 +63,8 @@ find_package(SDL2)
 set(common_src
 	src/wipeout/camera.c
 	src/wipeout/camera.h
+	src/wipeout/content.c
+	src/wipeout/content.h
 	src/wipeout/droid.c
 	src/wipeout/droid.h
 	src/wipeout/game.c
@@ -72,10 +87,14 @@ set(common_src
 	src/wipeout/particle.h
 	src/wipeout/race.c
 	src/wipeout/race.h
+	src/wipeout/reverb.c
+	src/wipeout/reverb.h
 	src/wipeout/scene.c
 	src/wipeout/scene.h
 	src/wipeout/sfx.c
 	src/wipeout/sfx.h
+	src/wipeout/splits.c
+	src/wipeout/splits.h
 	src/wipeout/ship.c
 	src/wipeout/ship.h
 	src/wipeout/ship_ai.c
@@ -90,12 +109,16 @@ set(common_src
 	src/wipeout/ui.h
 	src/wipeout/weapon.c
 	src/wipeout/weapon.h
+	src/autopilot.c
+	src/autopilot.h
 	src/input.c
 	src/input.h
 	src/mem.c
 	src/mem.h
 	src/platform.h
+	src/render.c
 	src/render.h
+	src/render_api.h
 	src/system.c
 	src/system.h
 	src/types.c
@@ -109,6 +132,17 @@ set(common_src
 
 add_executable(wipeout WIN32 ${common_src})
 set_property(TARGET wipeout PROPERTY C_STANDARD 11)
+
+# THE HOT CODE IS OPTIMISED EVEN IN DEBUG (16 Oct 2026). The author plays the Debug
+# build (Cmd+R), which is -O0, and on the rain and snow circuits that made the
+# frame the CPU's: Korodera measured 11.5 ms of CPU a frame against an 11.7 ms
+# frame - half of it the closed-form rain (particle.c), a quarter the scene's
+# objects drawn twice (object.c, scene.c) and much of the rest the vertex
+# pushes (render_metal.m, below). These carry the per-frame loops; the rest
+# stay -O0 for the debugger. A per-file flag comes after the configuration's
+# own, so it wins in Debug, and Release takes -O2 here instead of -O3.
+set_source_files_properties(src/wipeout/particle.c src/wipeout/object.c src/wipeout/scene.c
+	PROPERTIES COMPILE_OPTIONS "-O2")
 target_include_directories(wipeout PRIVATE src)
 target_include_directories(wipeout SYSTEM PRIVATE src/libs)
 target_compile_options(wipeout PRIVATE
@@ -131,8 +165,40 @@ elseif(APPLE)
 		"_THREAD_SAFE"
 		"GL_SILENCE_DEPRECATION"
 	)
-	target_link_libraries(wipeout PUBLIC "-framework Foundation")
+	target_link_libraries(wipeout PUBLIC
+		"-framework Foundation"
+		"-framework Metal"
+		"-framework MetalFX"
+		"-framework QuartzCore"
+		"-framework CoreGraphics"
+	)
+
+	# Every .m, one line each, and ARC forced per file. Without -fobjc-arc the
+	# file compiles WITHOUT ARC and the build still succeeds - measured - so the
+	# flag and the #error in each .m are a matched pair.
+	target_sources(wipeout PRIVATE src/objc_probe.m src/objc_probe.h)
+	set_source_files_properties(src/objc_probe.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	set_source_files_properties(src/platform_sokol.c PROPERTIES COMPILE_FLAGS "-x objective-c")
+
+	# The Metal arm (PHOTOREAL.md M2). Linked BESIDE the GL arm rather than
+	# instead of it: the backend is a runtime choice made from the save, so both
+	# must be in the binary, and RENDERER stays "GL" at configure time. Apple
+	# only, and only when GL is the configured renderer - the software and null
+	# renderers have no window to share.
+	if(using_gl AND "${PLATFORM}" STREQUAL SDL2)
+		target_compile_definitions(wipeout PRIVATE "RENDERER_METAL")
+		target_sources(wipeout PRIVATE
+			src/platform_metal.m
+			src/platform_metal.h
+			src/render_metal.m
+			src/render_metal_shaders.h
+			src/render_metal_content.m
+			src/render_metal_content.h
+		)
+		set_source_files_properties(src/platform_metal.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+		set_source_files_properties(src/render_metal.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-O2")
+		set_source_files_properties(src/render_metal_content.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+	endif()
 	if("${PLATFORM}" STREQUAL SOKOL)
 		target_link_libraries(wipeout PUBLIC
 			"-framework Cocoa"

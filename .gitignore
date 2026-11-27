@@ -2,10 +2,36 @@
 /wipeout.sublime-workspace
 
 /wipeout/
+/wipeout2097/
+/wipeout3/
 /build/
 
 /wipegame
 /wipegame.exe
 /save.dat
+/splits-*.dat
 .DS_Store
 gamecontrollerdb.txt
+
+# Python bytecode from test/pngcmp.py
+__pycache__/
+
+# Photoreal content (PHOTOREAL.md M3): CC0 material sets, fetched not authored.
+# Out of the repo because the origin remote is the public upstream and .git is
+# already ~278 MB. content/MANIFEST.json records exactly what to re-fetch.
+# Ignore the CONTENTS, not the directory: git does not descend into an ignored
+# directory, so a negation inside one never matches and MANIFEST.json could not
+# be committed.
+/content/*
+!/content/MANIFEST.json
+test/screen.txt
+
+# Saved replays (race.c, WISHLIST_24H 6)
+replay-*.dat
+/benchmark-results.txt
+
+# The attract mode reel (race.c, test/showcase_proof.py --attract)
+attract-*.dat
+
+# The portable app tools/make_portable_app.sh packs (1.2 GB of assets)
+build-xcode/Debug/wipEout.app/

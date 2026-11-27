@@ -1,5 +1,6 @@
 #include "system.h"
 #include "render.h"
+#include "wipeout/camera.h"
 #include "mem.h"
 #include "utils.h"
 #include "platform.h"
@@ -95,7 +96,7 @@ void render_set_screen_size(vec2i_t size) {
 	}
 
 	float aspect = (float)size.x / (float)size.y;
-	float fov = (73.75 / 180.0) * M_PI;
+	float fov = (73.75 / 180.0) * M_PI + g_camera_fov_offset;
 	float f = 1.0 / tan(fov / 2);
 	float nf = 1.0 / (NEAR_PLANE - FAR_PLANE);
 	projection_mat = mat4(
@@ -108,6 +109,24 @@ void render_set_screen_size(vec2i_t size) {
 
 void render_set_resolution(render_resolution_t res) {}
 void render_set_post_effect(render_post_effect_t post) {}
+void render_set_enhanced(bool enabled) {}
+void render_set_bloom(bool enabled) {}
+void render_set_emissive(bool enabled) {}
+void render_set_sky_fade(bool enabled) {}
+void render_set_sky_blur(float rows) {}
+void render_push_emissive(tris_t tris, uint16_t texture) {}
+void render_set_ssao(bool enabled) {}
+void render_set_ship_lighting(bool enabled) {}
+void render_set_fog(bool enabled) {}
+void render_set_speed_fx(bool enabled) {}
+void render_set_speed_override(float amount) { (void)amount; }
+void render_set_light_shafts(bool enabled) {}
+void render_set_light_shaft_source(vec2_t screen_uv, float amount) { (void)screen_uv; (void)amount; }
+void render_set_shaft_override(float amount) { (void)amount; }
+void render_capture_sky(void) {}
+void render_set_light_debug(int mode) { (void)mode; }
+void render_set_ssao_debug(bool enabled) { (void)enabled; }
+void render_screenshot(const char *path) { (void)path; }
 
 vec2i_t render_size(void) {
 	return screen_size;
@@ -130,6 +149,8 @@ void render_frame_prepare(void) {
 	running_stats.num_tris = 0;
 	running_stats.num_draw_calls = 0;
 }
+
+void render_scene_post(void) {}
 
 void render_frame_end(void) {
 	render_flush();

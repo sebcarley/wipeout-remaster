@@ -173,7 +173,12 @@ void input_textinput(int32_t ascii_char);
 void input_capture(input_capture_callback_t cb, void *user);
 
 float input_state(uint8_t action);
+// REPLAYS (CINEMATIC 7): an action's held state and this frame's press, read
+// for recording and written back on playback.
+void input_action_get(uint8_t action, float *state, bool *pressed);
+void input_action_set(uint8_t action, float state, bool pressed);
 bool input_pressed(uint8_t action);
+bool input_last_was_gamepad(void);
 bool input_released(uint8_t action);
 vec2_t input_mouse_pos(void);
 

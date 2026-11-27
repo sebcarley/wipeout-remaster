@@ -18,11 +18,57 @@ void render_set_resolution(render_resolution_t res) {
 void render_set_post_effect(render_post_effect_t post) {
 	(void) post;
 }
+void render_set_enhanced(bool enabled) {
+	(void) enabled;
+}
+void render_set_bloom(bool enabled) {
+	(void) enabled;
+}
+void render_set_emissive(bool enabled) {}
+void render_set_sky_fade(bool enabled) {}
+void render_set_sky_blur(float rows) {}
+void render_push_emissive(tris_t tris, uint16_t texture) {}
+void render_set_ssao(bool enabled) {
+	(void) enabled;
+}
+void render_set_ship_lighting(bool enabled) {
+	(void) enabled;
+}
+void render_set_fog(bool enabled) {
+	(void) enabled;
+}
+void render_set_speed_fx(bool enabled) {
+	(void) enabled;
+}
+void render_set_speed_override(float amount) {
+	(void) amount;
+}
+void render_set_light_shafts(bool enabled) {
+	(void) enabled;
+}
+void render_set_light_shaft_source(vec2_t screen_uv, float amount) {
+	(void) screen_uv;
+	(void) amount;
+}
+void render_set_shaft_override(float amount) {
+	(void) amount;
+}
+void render_capture_sky(void) {}
+void render_set_light_debug(int mode) {
+	(void) mode;
+}
+void render_set_ssao_debug(bool enabled) {
+	(void) enabled;
+}
+void render_screenshot(const char *path) {
+	(void) path;
+}
 vec2i_t render_size(void) {
 	return vec2i(0, 0);
 }
 
 void render_frame_prepare(void) {}
+void render_scene_post(void) {}
 void render_frame_end(void) {}
 const render_stats_t* render_frame_get_stats(void) {
 	return &dummy_stats;

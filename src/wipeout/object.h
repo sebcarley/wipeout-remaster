@@ -295,6 +295,9 @@ typedef struct InfiniteLight {
 #define PRM_SINGLE_SIDED 0x0001
 #define PRM_SHIP_ENGINE  0x0002
 #define PRM_TRANSLUCENT  0x0004
+// A flat face of a WipEout 3 hull's engine (object.c's WipEout 3 loader):
+// drawn as the hull it is, and read by ship_init_exhaust_plume for the nozzle.
+#define PRM_ENGINE_FACE  0x0010
 
 
 
@@ -344,8 +347,34 @@ typedef struct Object {
 	int32_t extent; // Flags for object characteristics
 	int16_t flags; // Next object in list
 	float radius;
+	// The TRUE bounding radius: the furthest vertex from the origin. `radius`
+	// above is the largest single coordinate, which is up to root 3 short of
+	// it, and the stock culling keeps using it - the GL arm is the parity
+	// reference. The photoreal culling reads this one (scene_draw).
+	float bound;
+	// Opt in to per-pixel lighting. Off for everything by default (Object comes
+	// from mem_bump, which zeroes), so only models that ask for it are lit.
+	bool lit;
+	// Smoothed shading normals, three per triangle object_draw emits and in
+	// the order it emits them (object_smooth_normals). NULL leaves the flat
+	// per-triangle normals, which the ship hulls must keep: they are faceted
+	// hard-surface models, measured - see object_face_normal.
+	vec3_t *smooth_normals;
+	int smooth_tris;
+	// GROUNDED SPRITES (20 Oct): one entry per sprite primitive, in order -
+	// units added to its y under photoreal (positive is down), or
+	// OBJECT_SPRITE_HIDDEN to leave it undrawn. NULL: as the 1995 data has
+	// it. Set for the circuit's tree sprites by scene_ground_sprites.
+	float *sprite_drop;
+	// WIPEOUT 3'S SCRIPTS (6 Nov): the "ANIM" blocks that follow the object in
+	// its file, tags and lengths included, as loaded - moves, rotations and
+	// texture frames, stepped by scene.c (scene_wo3_anims_load). NULL on
+	// everything else.
+	uint8_t *anim;
+	uint32_t anim_len;
 	struct Object *next; // Next object in list
 } Object;
+#define OBJECT_SPRITE_HIDDEN 1e30f
 
 typedef union Prm {
 	uint8_t *ptr;
@@ -379,6 +408,59 @@ typedef union Prm {
 } Prm;
 
 Object *objects_load(char *name, texture_list_t tl);
+
+// WIP3OUT MODELS (1 Nov 2026): WipEout 3's PRM family - the same objects and
+// primitive types, packed. Three layouts, told apart by the caller: a SCENE
+// file (52-byte header: name, counts, extent, 16 bytes of pointers, origin),
+// a MODEL file (ships, cockpits, shields: 120 bytes, the matrices and the
+// absolute translation as WipEout 1's), and a TAGGED file (the track's
+// animated things, each object under an "OBJC" tag before the 120-byte
+// header). Measured in src/wipeout/object.c (objects_load_wo3).
+#define WO3_PRM_SCENE  0
+#define WO3_PRM_MODEL  1
+#define WO3_PRM_TAGGED 2
+Object *objects_load_wo3(char *name, texture_list_t tl, int layout);
 void object_draw(Object *object, mat4_t *mat);
+// Exactly the triangles object_draw would emit, in its order and corner
+// order, with the texture each is drawn with - by running the draw itself in
+// a capture mode, so no second walk over the primitive layouts has to be kept
+// in step with it. Positions in object space. Room for primitives_len * 2 is
+// always enough. Load time only.
+int object_capture_triangles(Object *object, tris_t *out, uint16_t *textures, int max);
+// Crease-angle smoothed shading normals for a model whose facets are an
+// approximation of a curved surface - the canyon rock - rather than the
+// surface itself. Returns how many triangle corners it moved by more than a
+// degree. Load time only.
+// Where BOTH faces meeting at a corner are terrain - is_terrain says so of
+// their texture - the wider terrain_crease applies instead.
+int object_smooth_normals(Object *object, float crease_degrees, float terrain_crease_degrees,
+                          bool (*is_terrain)(uint16_t texture), int *histogram);
+// Whether a lit object with smoothed normals draws them (default) or its flat
+// ones - the A/B control, WIPEOUT_SMOOTH_NORMALS=0.
+void object_set_smooth_normals(bool enabled);
+
+// The object's polygons as bare triangles in OBJECT space, three corners per
+// triangle, split exactly the way object_draw() splits them so an occluder is
+// the same surface that gets drawn. Sprites, splines and lights emit nothing.
+// Returns the number of triangles the object has; writes at most `max` of them
+// to `out`, which may be NULL to count first. This is what lets the world-space
+// bakes in track.c see scene.prm geometry.
+int object_collect_triangles(Object *object, vec3_t *out, int max);
+// The same without the ships' engine cones (PRM_SHIP_ENGINE): a hull for a
+// shadow ray to hit. A plume is light, not a surface, and under photoreal it is
+// drawn as a flame (particle.c), which casts no shadow.
+int object_collect_hull_triangles(Object *object, vec3_t *out, int max);
+int object_collect_hull_surfaces(Object *object, uint16_t *tex, rgba_t *col, int max);
+// While set, object_draw leaves the engine cones out: the photoreal path draws
+// a flame at each nozzle instead (ships_draw sets it around the hulls).
+void object_set_hide_engines(bool hide);
+void object_set_sprite_gain(float gain);
+void object_texture_histogram(Object *object, int *counts, int max_id);
+void object_remap_textures(Object *object, int from, int n, const uint16_t *map);
+void object_sprite_histogram(Object *object, int *counts, int max_id);
+// Bytes a primitive of this type occupies in the packed primitive block - the
+// stride for walking Object.primitives. Shared by the draw, the triangle
+// collector and the scene AO bake.
+int object_primitive_size(int16_t type);
 
 #endif

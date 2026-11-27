@@ -44,6 +44,11 @@ typedef struct {
 	vec3_t pos;
 	vec2_t uv;
 	rgba_t color;
+	// Object-space normal, for the per-pixel ship lighting. A zero normal means
+	// "unlit" and is what every other draw path leaves here by omission, so the
+	// track, HUD, sky and particles keep their stock look. Only models with
+	// Object.lit set fill this in, flat per emitted triangle in object_draw().
+	vec3_t normal;
 } vertex_t;
 
 typedef struct {

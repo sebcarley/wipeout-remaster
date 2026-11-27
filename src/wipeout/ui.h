@@ -52,5 +52,37 @@ void ui_draw_number(int num, vec2i_t pos, ui_text_size_t size, rgba_t color);
 void ui_draw_image(vec2i_t pos, uint16_t texture);
 void ui_draw_icon(ui_icon_type_t icon, vec2i_t pos, rgba_t color);
 void ui_draw_text_centered(const char *text, vec2i_t pos, ui_text_size_t size, rgba_t color);
+void ui_draw_text_glow(const char *text, vec2i_t centre, ui_text_size_t size, float scale, rgba_t color, float halo);
+
+// THE ELECTRON BEAM (VECTOR_COMPLETE.md C). While the beam is on - a race frame
+// under the vector look - every text drawn through this file is STROKES of a
+// vector font, not bitmap glyphs, in the palette's HUD colour, and the helpers
+// below draw everything else the HUD needs as beam lines: a hot core with a
+// soft skirt and a dot where the beam dwells at each end.
+void ui_set_beam(bool on);
+bool ui_beam(void);
+// The beam lines are being drawn into the SCENE (race.c, D1): no hand-made
+// skirt, the scene's own glow haloes them.
+void ui_set_beam_scene(bool on);
+// The beam's colour for something the bitmap HUD drew in `color`: the
+// palette's hull colour, or its jet colour for a warning (a red), at the
+// brightness `color` had.
+rgba_t ui_beam_color(rgba_t color);
+void ui_beam_line(vec2_t a, vec2_t b, rgba_t color, float width);
+void ui_beam_poly(const vec2_t *points, int count, bool closed, rgba_t color, float width);
+void ui_beam_rect(vec2_t pos, vec2_t size, rgba_t color, float width);
+// Diagonal hatch strokes filling a rectangle, `gap` pixels apart.
+void ui_beam_hatch(vec2_t pos, vec2_t size, float gap, rgba_t color, float width);
+// Text at any height in pixels (the stroke font scales), left at pos; returns its width.
+float ui_beam_text(const char *text, vec2_t pos, float height, rgba_t color);
+float ui_beam_text_width(const char *text, float height);
+// One stroke glyph in a cell w by h pixels at pos.
+void ui_beam_glyph(char c, vec2_t pos, float w, float h, rgba_t color);
+
+// The harness's text clash check (ui.c).
+void ui_clash_frame(bool on);
+void ui_clash_note(const char *text, int x, int y, int w, int h);
+void ui_clash_report(void);
+void ui_clash_mute(bool mute);
 
 #endif

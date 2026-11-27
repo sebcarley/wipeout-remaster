@@ -182,6 +182,15 @@ void input_set_layer_button_state(input_layer_t layer, button_t button, float st
 	}
 
 	uint8_t expected = expected_button[action];
+	// A firm press takes an action from a button only weakly holding it: a
+	// stick resting just past the dead zone used to own "right" for as long
+	// as it rested there, and the d-pad's right was ignored until the stick
+	// was moved (8 Nov).
+	if (expected && expected != button && state > 0.5f && actions_state[action] < 0.5f) {
+		actions_state[action] = 0;
+		expected = INPUT_BUTTON_NONE;
+		expected_button[action] = INPUT_BUTTON_NONE;
+	}
 	if (!expected || expected == button) {
 		state = (state > INPUT_DEADZONE) ? state : 0;
 
@@ -197,11 +206,23 @@ void input_set_layer_button_state(input_layer_t layer, button_t button, float st
 	}
 }
 
+static bool last_was_gamepad = false;
+
+bool input_last_was_gamepad(void) {
+	return last_was_gamepad;
+}
+
 void input_set_button_state(button_t button, float state) {
 	error_if(button < 0 || button >= INPUT_BUTTON_MAX, "Invalid input button %d", button);
 
 	input_set_layer_button_state(INPUT_LAYER_SYSTEM, button, state);
 	input_set_layer_button_state(INPUT_LAYER_USER, button, state);
+
+	// The device last pressed, for anything that names buttons on screen
+	// (the menus' footer). A stick at rest past its dead zone must not count.
+	if (state > 0.5f && button < INPUT_MOUSE_LEFT) {
+		last_was_gamepad = button >= INPUT_GAMEPAD_A;
+	}
 
 	if (capture_callback) {
 		if (state > INPUT_DEADZONE_CAPTURE) {
@@ -257,6 +278,16 @@ void input_unbind_all(input_layer_t layer) {
 	}
 }
 
+
+void input_action_get(uint8_t action, float *state, bool *pressed) {
+	*state = actions_state[action];
+	*pressed = actions_pressed[action];
+}
+
+void input_action_set(uint8_t action, float state, bool pressed) {
+	actions_state[action] = state;
+	actions_pressed[action] = pressed;
+}
 
 float input_state(uint8_t action) {
 	error_if(action < 0 || action >= INPUT_ACTION_MAX, "Invalid input action %d", action);
