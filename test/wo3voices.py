@@ -40,7 +40,8 @@ def main():
 	disc = dt.Disc(dt.data_track(cue))
 	lba, size = disc.files['/SCES_028.45']
 	exe = disc.extent(lba, size)
-	out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'wipeout3', 'sound')
+	# An optional second argument: the wipeout3 folder to write into.
+	out = os.path.join(sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'wipeout3'), 'sound')
 	os.makedirs(out, exist_ok=True)
 	first = exe.find(b'activted') - 32
 	unnamed = 0

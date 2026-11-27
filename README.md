@@ -74,19 +74,32 @@ probably broken.
 
 ## Game data
 
-Put the data beside the sources. None of these folders is tracked.
+**No game data is included. You provide it once, in the `assets/` folder, and
+one command sets it up:**
 
-| Folder | What | How |
-|---|---|---|
-| `wipeout/` | *WipEout* (1995), NTSC PlayStation data | As upstream: see the [upstream README](https://github.com/phoboslab/wipeout-rewrite#running) |
-| `wipeout2097/` | *WipEout 2097* circuits, ships, HUD, samples, music | `python3 test/extract2097.py "path/to/disc.cue"` |
-| `wipeout3/` | *WipEout 3: Special Edition* circuits, ships, voices | `python3 test/extract3.py "path/to/disc.cue" --name`, then `python3 test/wo3voices.py` |
-| `content/` | CC0 material sets for the photoreal tiers | `python3 tools/fetch-content.py` |
+1. Put what you have in `assets/`:
 
-The 2097 and WipEout 3 folders are optional: without them the game offers the
-1995 circuits only. The photoreal tiers work without `content/` but draw the
-1995 textures. The extraction tools read a disc image you supply and copy
-nothing from anywhere else.
+   | Put here | What | Needed? |
+   |---|---|---|
+   | `assets/wipeout/` | The 1995 *WipEout* data folder (NTSC PlayStation files, plus the PC version's `common/` models and the music as `.qoa`), as the [upstream project](https://github.com/phoboslab/wipeout-rewrite#running) describes | **Yes** |
+   | `assets/wipeout2097/` | Your *WipEout 2097* / *Wipeout XL* PlayStation disc image (`.cue` and `.bin`) | Optional |
+   | `assets/wipeout3/` | Your *WipEout 3: Special Edition* PlayStation disc image (`.cue` and `.bin`) | Optional |
+   | `assets/wipeout3-hud/` | A DuckStation texture dump of a WipEout 3 race | Optional |
+
+2. Run, from the repository's root:
+
+   ```sh
+   python3 tools/setup_assets.py
+   ```
+
+It recognises each disc by its contents, extracts and converts what the game
+reads (about a minute a disc), downloads the free CC0 material sets the
+remastered looks use (about 600 MB; `--no-materials` skips them), and prints
+what is ready and what is missing. It is safe to run again. Nothing it
+produces is tracked by git.
+
+[assets/README.md](assets/README.md) has the detail. Without the optional
+discs the game offers the 1995 circuits only.
 
 ## Documentation
 

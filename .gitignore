@@ -36,5 +36,14 @@ attract-*.dat
 # The portable app tools/make_portable_app.sh packs (1.2 GB of assets)
 build-xcode/Debug/wipEout.app/
 
+# What the user provides (assets/README.md): the placeholders are tracked,
+# never what is put beside them.
+/assets/**
+!/assets/README.md
+!/assets/*/
+!/assets/*/PUT_FILES_HERE.txt
+
+
+
 # The Xcode build folder (the working repository tracks its own).
 /build-xcode/

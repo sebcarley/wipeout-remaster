@@ -136,7 +136,8 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     dumps = sys.argv[1]
-    out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wipeout3", "hud")
+    # An optional second argument: the wipeout3 folder to write into.
+    out = os.path.join(sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wipeout3"), "hud")
     os.makedirs(out, exist_ok=True)
     files = os.listdir(dumps)
     for prefix, name, what in PIECES:
