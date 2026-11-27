@@ -17,6 +17,7 @@ binary. No test framework and no CI: verification is a scripted harness
 | `src/render_gl.c` | The OpenGL renderer. Shaders are C string literals. |
 | `src/render_metal.m` + `render_metal_*.h` | The Metal renderer; MSL in stringified headers. |
 | `src/platform_sdl.c` | `main()`, events, gamepads, audio device, paths. The only working platform. |
+| `src/movie.m`, `movie.h` | Movie export: frames and the mixer's sound written to HEVC through AVFoundation. |
 | `src/autopilot.c` | The scripted-input and capture harness. Inert unless `WIPEOUT_AUTOPILOT=1`. |
 | `src/libs/` | Vendored single-header dependencies. |
 

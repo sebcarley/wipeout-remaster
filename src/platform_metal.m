@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "movie.h"
 #include "platform_metal.h"
 
 
@@ -129,6 +130,12 @@ static void pm_drawable_query(int *w, int *h) {
 	if (pm_force_w > 0 && *w > 0) {
 		*w = pm_force_w;
 		*h = pm_force_h;
+	}
+	// A movie export draws at the movie's size, whatever the window shows.
+	int mw, mh;
+	if (*w > 0 && movie_size(&mw, &mh)) {
+		*w = mw;
+		*h = mh;
 	}
 }
 static SDL_MetalView        pm_view;     // owned; SDL_Metal_DestroyView on cleanup

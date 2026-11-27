@@ -12,6 +12,7 @@
 #include "ui.h"
 #include "race.h"
 #include "../autopilot.h"
+#include "../movie.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -212,14 +213,45 @@ static char replay_row_label[REPLAY_ROWS][48];
 static int64_t replay_row_date[REPLAY_ROWS];
 static int replay_rows = 0;
 
-static void button_replay_play(menu_t *menu, int data) {
+static int replay_row_chosen = -1;
+
+static void replay_row_go(bool export_movie) {
+	int data = replay_row_chosen;
 	if (data < 0 || data >= replay_rows) {
 		return;
 	}
 	if (race_replay_queue(replay_row_file[data])) {
+		if (export_movie) {
+			movie_export_arm();
+		}
 		g.is_attract_mode = false;
 		game_set_scene(GAME_SCENE_RACE);
 	}
+}
+
+static void button_replay_watch(menu_t *menu, int data) {
+	replay_row_go(false);
+}
+
+static void button_replay_export(menu_t *menu, int data) {
+	replay_row_go(true);
+}
+
+// A saved replay: watch it, or render it to a movie on the Desktop (movie.h).
+static void button_replay_play(menu_t *menu, int data) {
+	if (data < 0 || data >= replay_rows) {
+		return;
+	}
+	replay_row_chosen = data;
+	if (render_backend() != RENDER_BACKEND_METAL) {
+		replay_row_go(false);
+		return;
+	}
+	menu_page_t *page = menu_push(menu, replay_row_label[data], NULL);
+	flags_add(page->layout_flags, MENU_VERTICAL | MENU_ALIGN_CENTER);
+	menu_page_add_button(page, 0, "WATCH", button_replay_watch);
+	menu_page_add_button(page, 0, "EXPORT MOVIE", button_replay_export);
+	menu_entry_hint(page, "RENDERS THE REPLAY TO A 120 FPS MOVIE WITH SOUND ON THE DESKTOP AND A 60 FPS COPY FOR SENDING");
 }
 
 static void page_replays_init(menu_t *menu) {

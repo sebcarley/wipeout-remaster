@@ -46,6 +46,8 @@ ray-traced shadow and the exposure follow the clock.*
   a fixed 240 Hz simulation step, deterministic seeded races.
 - Exact replays with an event-driven camera director, saved to disk; rewind;
   time-trial ghosts; a photo mode; a benchmark.
+- Movie export: the game renders a replay or a race to a 120 fps HEVC file
+  with its own sound, frame by frame rather than as a screen recording.
 - Three autopilots, the best of which flies the player's real ship by
   model-predictive control.
 

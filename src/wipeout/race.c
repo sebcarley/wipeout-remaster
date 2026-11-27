@@ -1192,6 +1192,12 @@ bool race_replay_playing(void) {
 	return replay_playing;
 }
 
+// How far through its recorded steps the replay is, 0-1 (a movie export's
+// progress bar; slow motion makes seconds a poor measure).
+float race_replay_progress(void) {
+	return replay_len > 0 ? (float)replay_pos / (float)replay_len : 0.0f;
+}
+
 static void race_put_time_of_day(int preset, float hour) {
 	if (preset < 0 || !render_photoreal()) {
 		return;

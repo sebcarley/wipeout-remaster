@@ -194,6 +194,15 @@ elseif(APPLE)
 			src/render_metal_shaders.h
 			src/render_metal_content.m
 			src/render_metal_content.h
+			src/movie.m
+			src/movie.h
+		)
+		set_source_files_properties(src/movie.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+		# MOVIE EXPORT (movie.h): AVFoundation writes the HEVC file.
+		target_link_libraries(wipeout PUBLIC
+			"-framework AVFoundation"
+			"-framework CoreMedia"
+			"-framework CoreVideo"
 		)
 		set_source_files_properties(src/platform_metal.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 		set_source_files_properties(src/render_metal.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-O2")

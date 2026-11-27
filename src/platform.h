@@ -4,6 +4,8 @@
 #include "types.h"
 
 void platform_exit(void);
+// A movie export (movie.h) mixes the sound itself: the device is held paused.
+void platform_audio_hold(bool hold);
 vec2i_t platform_screen_size(void);
 double platform_now(void);
 bool platform_get_fullscreen(void);
@@ -39,6 +41,8 @@ uint8_t *platform_load_userdata(const char *name, uint32_t *bytes_read);
 // The folder the user data lives in (a path with its trailing separator), for
 // anything that lists or streams files there (race.c's saved replays).
 const char *platform_userdata_path(void);
+// True in the app tools/make_portable_app.sh packs (its assets are in its own bundle).
+bool platform_is_portable(void);
 uint32_t platform_store_userdata(const char *name, void *bytes, int32_t len);
 
 #if defined(RENDERER_SOFTWARE)

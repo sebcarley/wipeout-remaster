@@ -898,6 +898,8 @@ static void *global_mem_mark = 0;
 // It must NOT do anything else the old block's neighbours did: no render_set_*
 // (render_init has not run), no platform_set_fullscreen (no window), no
 // seeding (platform_now() has no frequency yet). Those stay in game_init().
+static bool save_was_loaded = false;   // a save.dat was read whole (save_load)
+
 void save_load(void) {
 	static bool loaded = false;
 	if (loaded) {
@@ -957,6 +959,7 @@ void save_load(void) {
 				printf("load save data success\n");
 			}
 			save.is_dirty = false;
+			save_was_loaded = true;
 			// MODERN menus became the default on 15 Nov: a save from before is
 			// moved to them once.
 			// (A file that stops short of the flag keeps this build's default
@@ -974,6 +977,19 @@ void save_load(void) {
 			printf("unexpected size/magic for save data\n");
 		}
 		mem_temp_free(save_bytes);
+	}
+
+	// THE PORTABLE APP'S FIRST RUN (27 Nov, the author): with no save to load, the
+	// app packed by tools/make_portable_app.sh opens on the Metal renderer, the
+	// CINEMATIC look and fullscreen - what it is handed to someone to show -
+	// where the game's own defaults are OpenGL, STOCK and a window. Only then:
+	// once a save exists the choice is the player's, and the bare binary in
+	// build-xcode/ keeps the game's defaults.
+	if (!save_was_loaded && platform_is_portable()) {
+		save.renderer = RENDER_BACKEND_METAL;
+		save.remaster = 2;
+		save.fullscreen = true;
+		printf("portable: no save, starting on Metal, CINEMATIC, fullscreen\n");
 	}
 
 	// The backend, and only the backend, is resolved here: the window is created

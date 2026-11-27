@@ -1,3 +1,4 @@
+#include "movie.h"
 #include "system.h"
 #include "input.h"
 #include "render.h"
@@ -147,7 +148,8 @@ void system_update(void) {
 	// The harness's headless frames (WIPEOUT_HEADLESS) are simulated and not
 	// drawn: no prepare, no scene drawn (race.c asks system_draws_frame), no
 	// end, no present.
-	frame_drawn = !autopilot_headless_skip();
+	// A movie export draws every frame it records, headless or not.
+	frame_drawn = !autopilot_headless_skip() || movie_records_frame();
 	if (frame_drawn) {
 		render_frame_prepare();
 	}

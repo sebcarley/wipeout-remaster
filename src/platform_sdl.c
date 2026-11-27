@@ -6,6 +6,7 @@
 #include "render.h"
 #include "objc_probe.h"
 #include "autopilot.h"
+#include "movie.h"
 #include "utils.h"
 #include "mem.h"
 #include <dirent.h>
@@ -223,6 +224,10 @@ void platform_pump_events(void) {
 }
 
 double platform_now(void) {
+	// A movie export runs the whole game on the movie's clock (movie.h).
+	if (movie_active()) {
+		return movie_clock();
+	}
 	uint64_t perf_counter = SDL_GetPerformanceCounter();
 	return (double)perf_counter / (double)perf_freq;
 }
@@ -364,9 +369,17 @@ void platform_audio_callback(void* userdata, uint8_t* stream, int len) {
 	}
 }
 
+void platform_audio_hold(bool hold) {
+	SDL_PauseAudioDevice(audio_device, hold ? 1 : 0);
+}
+
 void platform_set_audio_mix_cb(void (*cb)(float *buffer, uint32_t len)) {
 	audio_callback = cb;
-	SDL_PauseAudioDevice(audio_device, 0);
+	// A movie export mixes on the main thread, in game time (movie.h): the
+	// device stays paused and nothing reaches the speakers.
+	if (!movie_active()) {
+		SDL_PauseAudioDevice(audio_device, 0);
+	}
 }
 
 
@@ -421,6 +434,12 @@ uint8_t *platform_load_asset_optional(const char *name, uint32_t *bytes_read) {
 	}
 	*bytes_read = (uint32_t)size;
 	return bytes;
+}
+
+static bool is_portable = false;
+
+bool platform_is_portable(void) {
+	return is_portable;
 }
 
 const char *platform_userdata_path(void) {
@@ -679,6 +698,7 @@ int main(int argc, char *argv[]) {
 		DIR *dir = opendir(probe);
 		if (dir) {
 			closedir(dir);
+			is_portable = true;
 			path_assets = sdl_base;
 			sdl_path_assets = sdl_base;
 			sdl_base = NULL;
@@ -731,6 +751,7 @@ int main(int argc, char *argv[]) {
 		.samples = 1024,
 		.callback = platform_audio_callback
 	}, NULL, 0);
+	movie_init();
 
 	// THE HARNESS PINS THE DRAWABLE. With ALLOW_HIGHDPI a 1280x720 window is a
 	// 2560x1440 drawable on the built-in panel and 1280x720 on an external
@@ -830,14 +851,19 @@ int main(int argc, char *argv[]) {
 		#endif
 		platform_pump_events();
 		platform_prepare_frame();
+		movie_frame_begin(audio_callback);
 		system_update();
 		platform_end_frame();
-		platform_frame_cap_wait();
+		movie_frame_end();
+		if (!movie_active()) {
+			platform_frame_cap_wait();
+		}
 		#if defined(__APPLE__)
 			objc_autoreleasePoolPop(frame_pool);
 		#endif
 	}
 
+	movie_finish();
 	system_cleanup();
 	platform_video_cleanup();
 

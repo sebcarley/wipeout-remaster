@@ -58,6 +58,7 @@
 #include "mem.h"
 #include "utils.h"
 #include "system.h"
+#include "movie.h"
 
 #include <stb_image_write.h>
 
@@ -394,6 +395,7 @@ static id<MTLRenderPipelineState> pipeline_atlas_copy; // 2097's live screens, i
 static int16_t live_screens[LIVE_SCREENS_MAX];
 static int live_screens_len;
 static id<MTLRenderPipelineState> pipeline_present;  // into the drawable, whose format can differ
+static id<MTLRenderPipelineState> pipeline_movie;    // into a movie export's BGRA8 pixel buffer (movie.h)
 static id<MTLDepthStencilState> depth_state[4];       // [test << 1 | write]
 static id<MTLDepthStencilState> depth_state_rev[4];   // the same, for reversed-Z (Greater)
 static id<MTLDepthStencilState> depth_state_rev_eq[4]; // and GreaterEqual, over the prepass's depth
@@ -493,7 +495,9 @@ static float cal_peak = 0.0f;
 static id<MTLRenderPipelineState> pipeline_calibration, pipeline_tonemap_hud;
 
 static float hdr_target(void) {
-	if (!platform_metal_edr_active() || hdr_compare) {
+	// A movie export is an 8-bit SDR file: the curve rolls off to SDR white,
+	// as F4's comparison does, rather than clipping highlights at it.
+	if (!platform_metal_edr_active() || hdr_compare || movie_active()) {
 		return 1.0f;
 	}
 	float t = fminf(fmaxf(platform_metal_edr_headroom(), 1.0f), fmaxf(hdr_peak, 1.0f));
@@ -2631,7 +2635,7 @@ void render_metal_flush(void) {
 		bool texel_aa = texel_aa_enabled && remaster_this_frame && world_light && !in_hud_pass;
 		[frame_enc setFragmentTexture:(batch_hi ? atlas_hi : atlas_texture) atIndex:0];
 		[frame_enc setFragmentSamplerState:(batch_hi || texel_aa) ? sampler_atlas_smooth
-			: (render_res == RENDER_RES_NATIVE || atlas_linear_always) ? sampler_linear : sampler_nearest atIndex:0];
+			: (render_res == RENDER_RES_NATIVE || atlas_linear_always || movie_active()) ? sampler_linear : sampler_nearest atIndex:0];
 		encoder_hi = batch_hi;
 	}
 	// A poster from the second atlas sits at another place in it than its
@@ -5931,7 +5935,7 @@ static void bind_game_resources(id<MTLRenderCommandEncoder> enc) {
 	// the nearest one the GL arm has.
 	bool texel_aa = texel_aa_enabled && remaster_this_frame && world_light && !in_hud_pass;
 	[enc setFragmentSamplerState:texel_aa ? sampler_atlas_smooth
-		: (render_res == RENDER_RES_NATIVE || atlas_linear_always) ? sampler_linear : sampler_nearest atIndex:0];
+		: (render_res == RENDER_RES_NATIVE || atlas_linear_always || movie_active()) ? sampler_linear : sampler_nearest atIndex:0];
 	// The atmosphere's two tables and its parameters, so the scene is lit by
 	// the same sun the sky was built from. Bound on the HUD's encoder too: the
 	// shader declares them, so leaving one unbound is a validation error even
@@ -7343,6 +7347,10 @@ void render_metal_init(vec2i_t size) {
 	pipeline_present = make_pipeline(lib, "blit_vs", "blit_fs",
 		(MTLPixelFormat)platform_metal_drawable_format(), MTLPixelFormatInvalid, -1, MTLPixelFormatInvalid, MTLPixelFormatInvalid);
 	pipeline_blit = make_pipeline(lib, "blit_vs", "blit_fs", bb, MTLPixelFormatInvalid, -1, MTLPixelFormatInvalid, MTLPixelFormatInvalid);
+	// MOVIE EXPORT: into the 8-bit file. An HDR window's backbuffer is
+	// half-float display values; the export rolls the curve off to SDR white
+	// (hdr_target), so writing it into 8 bits clips nothing that mattered.
+	pipeline_movie = make_pipeline(lib, "blit_vs", "blit_fs", MTLPixelFormatBGRA8Unorm, MTLPixelFormatInvalid, -1, MTLPixelFormatInvalid, MTLPixelFormatInvalid);
 	pipeline_blit_hdr = make_pipeline(lib, "blit_vs", "blit_fs", MTLPixelFormatRGBA16Float, MTLPixelFormatInvalid, -1, MTLPixelFormatInvalid, MTLPixelFormatInvalid);
 	pipeline_atlas_copy = make_pipeline(lib, "blit_vs", "atlas_copy_fs", MTLPixelFormatRGBA8Unorm, MTLPixelFormatInvalid, -1, MTLPixelFormatInvalid, MTLPixelFormatInvalid);
 
@@ -10515,6 +10523,69 @@ void render_metal_frame_end(void) {
 			dispatch_semaphore_signal(sem);
 		}];
 		id<MTLCommandBuffer> see_through_cb = see_through_ran ? frame_cb : nil;
+		// MOVIE EXPORT (movie.h): this frame's finished picture, drawn through
+		// the present pass into the movie's pixel buffer at the window's size -
+		// so a supersampled backbuffer is filtered down exactly as it is shown.
+		id<MTLCommandBuffer> movie_cb = nil;
+		id<MTLTexture> movie_tex = movie_frame_texture(mtl_device);
+		if (movie_tex && pipeline_movie) {
+			MTLRenderPassDescriptor *mp = [MTLRenderPassDescriptor renderPassDescriptor];
+			mp.colorAttachments[0].texture = movie_tex;
+			mp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+			mp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			id<MTLRenderCommandEncoder> me = [frame_cb renderCommandEncoderWithDescriptor:mp];
+			me.label = @"movie";
+			[me setRenderPipelineState:pipeline_movie];
+			[me setFragmentTexture:backbuffer_texture atIndex:0];
+			[me setFragmentSamplerState:sampler_clamp atIndex:0];
+			[me drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			[me endEncoding];
+			movie_cb = frame_cb;
+			// EXPORT MOVIE's progress: a thin amber bar along the bottom of the
+			// backbuffer AFTER the movie has its picture, so the screen shows it
+			// and the movie never does. A copy from a strip of solid colour.
+			float progress = movie_export_progress();
+			if (progress >= 0.0f) {
+				static id<MTLTexture> bar = nil;
+				int bh = backbuffer_size.y / 120 > 4 ? backbuffer_size.y / 120 : 4;
+				if (!bar || bar.width != (NSUInteger)backbuffer_size.x || bar.pixelFormat != bb_format()) {
+					MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:bb_format()
+						width:backbuffer_size.x height:bh mipmapped:NO];
+					td.storageMode = MTLStorageModeShared;
+					bar = [mtl_device newTextureWithDescriptor:td];
+					bool half = bb_format() == MTLPixelFormatRGBA16Float;
+					size_t px = (size_t)backbuffer_size.x * bh;
+					if (half) {
+						__fp16 *d = malloc(px * 8);
+						for (size_t i = 0; i < px; i++) {
+							d[i * 4 + 0] = 1.0f; d[i * 4 + 1] = 0.55f; d[i * 4 + 2] = 0.08f; d[i * 4 + 3] = 1.0f;
+						}
+						[bar replaceRegion:MTLRegionMake2D(0, 0, backbuffer_size.x, bh) mipmapLevel:0 withBytes:d bytesPerRow:backbuffer_size.x * 8];
+						free(d);
+					}
+					else {
+						uint8_t *d = malloc(px * 4);
+						for (size_t i = 0; i < px; i++) {
+							d[i * 4 + 0] = 0x14; d[i * 4 + 1] = 0x8c; d[i * 4 + 2] = 0xff; d[i * 4 + 3] = 0xff;
+						}
+						[bar replaceRegion:MTLRegionMake2D(0, 0, backbuffer_size.x, bh) mipmapLevel:0 withBytes:d bytesPerRow:backbuffer_size.x * 4];
+						free(d);
+					}
+				}
+				int bw = (int)(progress * backbuffer_size.x);
+				if (bw > 0 && bh <= backbuffer_size.y) {
+					id<MTLBlitCommandEncoder> be = [frame_cb blitCommandEncoder];
+					[be copyFromTexture:bar sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+						sourceSize:MTLSizeMake(bw < backbuffer_size.x ? bw : backbuffer_size.x, bh, 1)
+						toTexture:backbuffer_texture destinationSlice:0 destinationLevel:0
+						destinationOrigin:MTLOriginMake(0, backbuffer_size.y - bh, 0)];
+					[be endEncoding];
+				}
+			}
+		}
+		if (movie_cb) {
+			movie_frame_encoded(movie_cb);
+		}
 		[frame_cb commit];
 		frame_cb = nil;
 		// The instrument waits for its own frame, because the mask is read on

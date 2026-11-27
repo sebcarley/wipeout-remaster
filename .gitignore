@@ -43,6 +43,7 @@ build-xcode/Debug/wipEout.app/
 !/assets/*/
 !/assets/*/PUT_FILES_HERE.txt
 
+/wipEout-app.zip
 
 
 # The Xcode build folder (the working repository tracks its own).

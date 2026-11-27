@@ -7,6 +7,7 @@
 #include "../system.h"
 #include "../utils.h"
 #include "../mem.h"
+#include "../movie.h"
 
 #include "menu.h"
 #include "ingame_menus.h"
@@ -358,6 +359,13 @@ static void button_watch_replay(menu_t *menu, int data) {
 	race_watch_replay();
 }
 
+// EXPORT MOVIE: the replay again, rendered to a movie on the Desktop
+// (movie.h). The export takes the game over until the replay ends.
+static void button_export_movie(menu_t *menu, int data) {
+	movie_export_arm();
+	race_watch_replay();
+}
+
 static void button_race_stats_continue(menu_t *menu, int data) {
 	if (g.race_type == RACE_TYPE_CHAMPIONSHIP) {
 		if (g.race_position <= QUALIFYING_RANK) {
@@ -384,7 +392,10 @@ static void page_race_stats_draw(menu_t *menu, int data) {
 	pos.x -= 140;
 	pos.y += 32;
 	ui_pos_t anchor = UI_POS_MIDDLE | UI_POS_CENTER;
-	menu_draw_panel(anchor, -164, page->title_pos.y - 16, 328, g.race_type == RACE_TYPE_ZONE ? 120 : page->entries_len > 1 ? 272 : 220);
+	menu_draw_panel(anchor, -164, page->title_pos.y - 16, 328, g.race_type == RACE_TYPE_ZONE ? 120 : page->entries_len > 2 ? 300 : page->entries_len > 1 ? 272 : 220);
+	if (movie_export_saved()) {
+		ui_draw_text_centered("MOVIE SAVED TO THE DESKTOP", ui_scaled_pos(anchor, vec2i(0, page->title_pos.y - 34)), UI_SIZE_8, UI_COLOR_ACCENT);
+	}
 
 	// A ZONE run: the zone reached and the best, nothing else.
 	if (g.race_type == RACE_TYPE_ZONE) {
@@ -467,6 +478,9 @@ menu_t *race_stats_menu_init(void) {
 		flags_add(page->layout_flags, MENU_VERTICAL | MENU_ALIGN_CENTER);
 		menu_page_add_button(page, 1, "CONTINUE", button_race_stats_continue);
 		menu_page_add_button(page, 0, "WATCH REPLAY", button_watch_replay);
+		if (render_backend() == RENDER_BACKEND_METAL) {
+			menu_page_add_button(page, 0, "EXPORT MOVIE", button_export_movie);
+		}
 	}
 	else {
 		menu_page_add_button(page, 1, "", button_race_stats_continue);

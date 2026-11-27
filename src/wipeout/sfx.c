@@ -5,6 +5,7 @@
 
 #include "sfx.h"
 #include "../autopilot.h"
+#include "../movie.h"
 #include "track.h"
 #include "game.h"
 
@@ -2004,7 +2005,10 @@ bool sfx_music_vibe(double ahead_s, sfx_vibe_t *out) {
 	}
 	// The sample heard at now + ahead: the buffer that began at cb_frame
 	// started playing one device buffer (1024 frames) after it was filled.
-	double t = platform_now() + ahead_s - atomic_load(&vibe_cb_time) - 1024.0 / 44100.0;
+	// A movie export mixes each frame's samples as the frame begins and nothing
+	// waits in a device buffer, so there is no latency to take off.
+	double latency = movie_active() ? 0.0 : 1024.0 / 44100.0;
+	double t = platform_now() + ahead_s - atomic_load(&vibe_cb_time) - latency;
 	double frame = (double)atomic_load(&vibe_cb_frame) + t * 44100.0;
 	if (frame < 0.0) {
 		frame = 0.0;

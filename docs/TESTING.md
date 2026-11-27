@@ -69,6 +69,7 @@ with its own build directory.
 | `tunnelcheck.py`, `vecaudit.py`, `clashcheck.py`, `menushots.py` | Enclosure, vector-look, text-overlap and menu checks. |
 | `timedemo*.py`, `bench_all.py` | Frame-rate benches. |
 | `showcase*.py` | Scripted reels of the game. |
+| `movie.py` | Render a replay or a race to a movie file. |
 | `extract2097.py`, `extract3.py`, `wo3hud.py`, `wo3voices.py` | Copy game data from the user's own discs. |
 
 ## Measuring: rules learnt the hard way

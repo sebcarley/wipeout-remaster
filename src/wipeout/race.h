@@ -47,6 +47,7 @@ bool race_attract_replay_queue(void);
 bool race_photo_active(void);
 bool race_replay_available(void);
 bool race_replay_playing(void);
+float race_replay_progress(void);
 // A replay file is playing in its own look: the save's rows are borrowed, and
 // must not be written until they are put back.
 bool race_replay_look_held(void);
