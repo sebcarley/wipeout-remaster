@@ -64,6 +64,38 @@ code. Each cost real debugging time.
 - Anything that moves a ship's section by hand must expect the lap test to
   read the jump as a crossing.
 
+## Ship shadows
+
+The 1995 game, and the upstream rewrite with it, lets a ship's shadow stray
+from the ship at speed and over bumps and changes of height. The cause is
+that the shadow's height is measured to the infinite plane of one face of
+the nearest section, which steps at every section join and runs on past a
+crest, while the ship itself bounces on a lightly damped hover spring.
+
+On photoreal frames the ray-traced sun shadow is cast from a copy of the
+hull that is anchored to the road instead (`ships_hull_fix_apply` in
+`ship.c`):
+
+- The caster stands a fixed 256 units above the **continuous road** that
+  the hover reads (`track_road_height`: the planes of the section under the
+  ship and the next, blended), laid in that road's plane with the hull's
+  own heading.
+- It is computed from the frame's drawn pose, with **no filter in time**. An
+  ease over half a second is forty metres of some other road at racing
+  speed, and a low sun multiplies any error in the caster's height several
+  times along the ground.
+- It gives way to the hull's true pose between 450 and 1,200 units above the
+  road (a jump) and where the ship is under the road's plane past a crest.
+- A hull's own pixels are shadowed by its true pose, so the moved caster
+  never shadows the ship it belongs to.
+
+Measured with the autopilot at racing speed on four circuits, the caster's
+height over the road stays within 251-260 units, against 140-369 for the
+true pose. `WIPEOUT_SHADOW_SMOOTH` (harness) selects it: 2 anchored, 1 the
+older eased height, 0 the true pose. `WIPEOUT_WALL_DEBUG` prints a `ride:`
+line a frame with the heights. The Stock tier keeps the 1995 blob shadow
+unchanged.
+
 ## Track formats
 
 - *WipEout* and *2097* tracks share formats; 2097's face flags come from

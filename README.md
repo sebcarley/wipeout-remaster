@@ -26,6 +26,8 @@ ray-traced shadow and the exposure follow the clock.*
 - Photoreal lighting: a physically based atmosphere, a ray-traced soft sun
   shadow, ray-traced ambient occlusion, a GPU-baked irradiance volume for
   bounce light, metered exposure, HDR output, MetalFX upscaling.
+- Ship shadows anchored to the road, so they no longer stray from the ship
+  at speed or over bumps as they do in the original and upstream.
 - CC0 PBR materials laid over the 1995 textures, keyed by texture content
   hash, with a content pack per circuit (weather, air, lamps, terrain).
 - Time of day with a moving sun and moon, night races with headlamps and
