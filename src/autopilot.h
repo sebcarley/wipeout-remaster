@@ -162,6 +162,7 @@ float autopilot_lamp_aim(float fallback);
 bool autopilot_lamp_rect(void);
 bool autopilot_fireball(void);
 bool autopilot_shadow_smooth(void);
+int autopilot_shadow_mode(void);
 bool autopilot_showcase(float *az, float *el, float *dist);
 bool autopilot_look(float *bearing, float *elevation);
 float autopilot_spark_glow(void);

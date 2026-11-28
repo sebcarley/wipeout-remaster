@@ -3255,7 +3255,12 @@ float ship_wall_contact(ship_t *self, vec3_t *contact, vec3_t *normal, int *vert
 void ships_wall_debug(void) {
 	{
 		ship_t *p = &g.ships[g.pilot];
-		printf("ride: GO+%.3f height %.0f shadow_h %.0f offset %.0f section %d pitch %.3f roll %.3f\n", autopilot_race_seconds(), ship_ride_height(p), p->shadow_h, vec3_len(p->shadow_offset), p->section->num, p->angle.x, p->angle.z);
+		// `road` is the continuous road's height under the hull, `caster` the
+		// same under the shadow's caster: the shadow's place on the road
+		// moves with the caster's, times the sun's slant.
+		int side = flags_not(p->flags, SHIP_LEFT_SIDE) ? 1 : 0;
+		printf("ride: GO+%.3f height %.0f shadow_h %.0f offset %.0f section %d pitch %.3f roll %.3f road %.0f caster %.0f speed %.0f\n", autopilot_race_seconds(), ship_ride_height(p), p->shadow_h, vec3_len(p->shadow_offset), p->section->num, p->angle.x, p->angle.z,
+			track_road_height(p->position, p->section, side, NULL), track_road_height(vec3_add(p->position, p->shadow_offset), p->section, side, NULL), vec3_len(p->velocity));
 	}
 	static bool extents_printed = false;
 	if (!extents_printed) {
@@ -3317,6 +3322,9 @@ void ships_wall_debug(void) {
 // matrix is swapped in for the draws and back out after.
 #define SHIP_SHADOW_EASE 0.5f      // seconds: the bounce is ~0.5 s a cycle
 #define SHIP_SHADOW_LAG_MAX 200.0f // units the shadow may stand from the hull's own
+#define SHIP_SHADOW_RIDE 256.0f    // the anchored caster's height over the road: the float height
+#define SHIP_SHADOW_AIR_LO 450.0f  // above this the caster starts back to the hull's true pose
+#define SHIP_SHADOW_AIR_HI 1200.0f // and is the hull outright from here
 
 // THE DRAWN POSE IS INTERPOLATED BETWEEN STEPS (7 Nov). The simulation runs
 // whole steps - 1/240 s slices, or a replay's recorded steps at the
@@ -3348,15 +3356,77 @@ void ships_hull_fix_apply(void) {
 	bool on = ship_hull_fix_mode() == 1;
 	double t0 = autopilot_wall_debug() ? platform_now() : 0;
 	float relax = expf(-system_tick() / 0.06f);
-	bool smooth = render_photoreal() && autopilot_shadow_smooth();
+	int shadow_mode = render_photoreal() ? autopilot_shadow_mode() : 0;
+	bool smooth = shadow_mode == 1;
 	float ease = expf(-system_tick() / SHIP_SHADOW_EASE);
 	for (int i = 0; i < NUM_PILOTS; i++) {
 		ship_t *s = &g.ships[i];
 		s->mat_sim = s->mat;
+		// The drawn pose: between the step before and this one (above). A
+		// jump of more than 60 m in one step is a rescue or a rewind, and is
+		// drawn where it landed.
+		vec3_t base = s->position;
+		if (draw_prev_pos && draw_alpha < 1.0f && vec3_len(vec3_sub(s->position, draw_prev_pos[i])) < 60.0f * 140.0f) {
+			float a = draw_alpha;
+			vec3_t pa = draw_prev_ang[i];
+			base = vec3_add(draw_prev_pos[i], vec3_mulf(vec3_sub(s->position, draw_prev_pos[i]), a));
+			vec3_t ang = vec3(pa.x + interp_wrap_angle(s->angle.x - pa.x) * a, pa.y + interp_wrap_angle(s->angle.y - pa.y) * a, pa.z + interp_wrap_angle(s->angle.z - pa.z) * a);
+			mat4_set_translation(&s->mat, base);
+			mat4_set_yaw_pitch_roll(&s->mat, ang);
+		}
+		// THE SHADOW IS ANCHORED TO THE ROAD (28 Nov; the author: "we still see these
+		// occasionally bouncing around, always at speed, and often on bumpy
+		// sections, changes in height"). The eased caster below measured its
+		// height to ONE face's plane, carried on for ever - the 1995 blob's own
+		// fault - while the hover has read the continuous road since the new
+		// handling, so on bumps the two disagreed; and its ease was in TIME,
+		// half a second, which at speed is forty metres of some other road.
+		// Here there is no filter: the caster stands SHIP_SHADOW_RIDE above the
+		// road the hover itself reads (track_road_height: both sections'
+		// planes blended, the side the ship is on), laid in that road's own
+		// plane with the hull's heading, at the hull's own place along and
+		// across it. It gives way to the true pose between SHIP_SHADOW_AIR_LO
+		// and _HI up, so a jump's shadow falls where the ship is, and under
+		// the road's plane carried on past a crest, where there is no road to
+		// stand over. A pure function of this frame's drawn pose.
+		s->shadow_offset = vec3(0, 0, 0);
+		if (shadow_mode == 2 && s->section) {
+			vec3_t rn;
+			int side = flags_not(s->flags, SHIP_LEFT_SIDE) ? 1 : 0;
+			float h = track_road_height(base, s->section, side, &rn);
+			float air = clamp((h - SHIP_SHADOW_AIR_LO) / (SHIP_SHADOW_AIR_HI - SHIP_SHADOW_AIR_LO), 0.0f, 1.0f);
+			air = air * air * (3.0f - 2.0f * air);
+			float under = 1.0f - clamp((h + 120.0f) / 180.0f, 0.0f, 1.0f);
+			float lay = (1.0f - air) * (1.0f - under);
+			s->shadow_offset = vec3_mulf(rn, (SHIP_SHADOW_RIDE - h) * lay);
+			s->shadow_h = h + (SHIP_SHADOW_RIDE - h) * lay;
+			s->shadow_rot_on = lay > 0.01f;
+			if (s->shadow_rot_on) {
+				vec3_t fwd = vec3(s->mat.m[8], s->mat.m[9], s->mat.m[10]);
+				vec3_t rgt = vec3(s->mat.m[0], s->mat.m[1], s->mat.m[2]);
+				vec3_t f = vec3_sub(fwd, vec3_mulf(rn, vec3_dot(fwd, rn)));
+				if (vec3_len(f) < 1e-3f) {
+					s->shadow_rot_on = false;
+				}
+				else {
+					f = vec3_normalize(f);
+					vec3_t r = vec3_sub(rgt, vec3_add(vec3_mulf(rn, vec3_dot(rgt, rn)), vec3_mulf(f, vec3_dot(rgt, f))));
+					r = vec3_len(r) > 1e-3f ? vec3_normalize(r) : rgt;
+					vec3_t cols[3] = { r, vec3_mulf(rn, -1.0f), f };
+					for (int c = 0; c < 3; c++) {
+						vec3_t real = vec3(s->mat.m[c * 4], s->mat.m[c * 4 + 1], s->mat.m[c * 4 + 2]);
+						vec3_t v = vec3_normalize(vec3_add(real, vec3_mulf(vec3_sub(cols[c], real), lay)));
+						s->shadow_rot[c * 4] = v.x;
+						s->shadow_rot[c * 4 + 1] = v.y;
+						s->shadow_rot[c * 4 + 2] = v.z;
+						s->shadow_rot[c * 4 + 3] = 0.0f;
+					}
+				}
+			}
+		}
 		// The shadow's ride height: eased toward the real one, never more
 		// than SHIP_SHADOW_LAG_MAX from it, and the real one outright in the
 		// air - a jump's shadow must fall where the ship is.
-		s->shadow_offset = vec3(0, 0, 0);
 		if (smooth && s->section) {
 			float h = ship_ride_height(s);
 			// Each section's road is its own plane and they kink at the
@@ -3423,21 +3493,9 @@ void ships_hull_fix_apply(void) {
 				}
 			}
 		}
-		else {
+		else if (shadow_mode != 2) {
 			s->shadow_h = 0.0f;
 			s->shadow_rot_on = false;
-		}
-		// The drawn pose: between the step before and this one (above). A
-		// jump of more than 60 m in one step is a rescue or a rewind, and is
-		// drawn where it landed.
-		vec3_t base = s->position;
-		if (draw_prev_pos && draw_alpha < 1.0f && vec3_len(vec3_sub(s->position, draw_prev_pos[i])) < 60.0f * 140.0f) {
-			float a = draw_alpha;
-			vec3_t pa = draw_prev_ang[i];
-			base = vec3_add(draw_prev_pos[i], vec3_mulf(vec3_sub(s->position, draw_prev_pos[i]), a));
-			vec3_t ang = vec3(pa.x + interp_wrap_angle(s->angle.x - pa.x) * a, pa.y + interp_wrap_angle(s->angle.y - pa.y) * a, pa.z + interp_wrap_angle(s->angle.z - pa.z) * a);
-			mat4_set_translation(&s->mat, base);
-			mat4_set_yaw_pitch_roll(&s->mat, ang);
 		}
 		if (!on || !s->section || (RACE_SOLO() && i != g.pilot)) {
 			s->draw_offset = vec3(0, 0, 0);

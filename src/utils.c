@@ -62,7 +62,12 @@ uint8_t *file_load(const char *path, uint32_t *bytes_read) {
 // Note the caller's `path` is usually the shared temp_path global, so the
 // temporary name must be built in a local buffer, never in place.
 uint32_t file_store(const char *path, void *bytes, int32_t len) {
-	char tmp_path[sizeof(temp_path) + 8];
+	// Sized for any path, NOT from utils.c's own 64-byte temp_path: the
+	// portable app's save lives under ~/Library/Application Support/..., 72
+	// characters for a three-letter user name, and at 72 bytes this aborted
+	// the app at its first save - a black screen and back to the desktop
+	// (28 Nov).
+	char tmp_path[4096];
 	error_if(strlen(path) + 5 > sizeof(tmp_path), "Path too long to store: %s", path);
 	strcpy(tmp_path, path);
 	strcat(tmp_path, ".tmp");

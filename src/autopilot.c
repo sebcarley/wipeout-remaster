@@ -1398,7 +1398,13 @@ int autopilot_headlamp_colour(void) {
 }
 
 bool autopilot_shadow_smooth(void) {
-	return !active || env_int("WIPEOUT_SHADOW_SMOOTH", 1) != 0;
+	return autopilot_shadow_mode() != 0;
+}
+
+// 0 the hull's true pose, 1 the eased height of 8 Oct - 14 Nov, 2 the caster
+// anchored to the road (28 Nov, the default).
+int autopilot_shadow_mode(void) {
+	return active ? env_int("WIPEOUT_SHADOW_SMOOTH", 2) : 2;
 }
 
 float autopilot_launch_at(float fallback) {
