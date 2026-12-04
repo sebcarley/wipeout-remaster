@@ -190,6 +190,62 @@ typedef struct ship_t {
 	float ebolt_timer;
 	float ebolt_effect_timer;
 	float revcon_timer;
+	// FUN's SPIN-OUT (ship.c, ship_fun_hit): seconds of spin left (no
+	// steering; the hull spun in the DRAWN matrix only), seconds of immunity
+	// left (the spin and a while after), the spin's whole length and its way
+	// round. In the ship, so a rewind and a replay carry them.
+	float fun_spin;
+	float fun_immune;
+	float fun_spin_len;
+	float fun_spin_dir;
+	// FUN's squash and stretch (ship_fun_bounce): two damped springs, drawn
+	// only. sq > 0 is flat and wide, st > 0 long and thin.
+	float fun_sq, fun_sq_v, fun_st, fun_st_v;
+	// FUN's ROULETTE (ship.c's pickup, hud.c): seconds until the item drawn at
+	// the pad shows and may be fired, which item that is, and the tick last
+	// sounded. FUN's INCOMING alarm: seconds to its next beep.
+	float fun_roulette;
+	uint8_t fun_roulette_type;
+	uint8_t fun_roulette_k;
+	float fun_alarm;
+	float fun_guard_timer;   // AI: until it may answer another incoming shot with a shield (ship_ai.c)
+	// FUN's OVERDRIVE (weapon.c): seconds left; immune, faster, and what it
+	// touches spins out. FUN's GUARD (ship_player.c): the item trailed behind
+	// the ship (a weapon type, 0 none) - it takes one incoming shot - and how
+	// long FIRE has been held deciding between a tap and a guard (-1: a
+	// harness's guard, never thrown).
+	float fun_overdrive;
+	uint8_t fun_guard;
+	float fun_fire_hold;
+	// FUN's VICTORY ROLL (drawn only): seconds of it left, from the line.
+	float fun_victory;
+	// The place the player was last heard in (FUN's rivals chirp as they pass).
+	int8_t fun_rank_heard;
+	// Seconds until this ship may take another BOOST HOOP (particle.c).
+	float fun_hoop_cool;
+	// FUN's AWARDS (the results page): items of this ship's that landed,
+	// and times it spun out.
+	uint16_t fun_hits_made, fun_spins;
+	// HUNT (FUN's battle): cells left, laps past the cap ship_update holds
+	// `lap` at, and fun_clock when the last cell went (0 while flying).
+	int16_t fun_cells, fun_hunt_laps;
+	// HUNT's POINTS (30 Nov; the author's pick "points, respawn"): one a hit
+	// landed, halved at a knock-out; knock-outs; and the seconds left before
+	// a knocked-out ship has its cells back.
+	int16_t fun_points, fun_knocks;
+	float fun_respawn;
+	int16_t fun_hoops_made;   // boost hoops flown this race (a mission's score)
+	float fun_out_t;
+	// FUN's DRIFT BOOST (ship_player.c, ship_fun_drift): the charge in
+	// seconds of drifting, the side it is held on (-1 right, 1 left, 0 none),
+	// how long the drift has been let go (a short grace), the stage last
+	// announced, and the boost running: seconds left, its whole length.
+	float drift_charge;
+	int8_t drift_side;
+	uint8_t drift_stage;
+	float drift_grace;
+	float drift_boost;
+	float drift_boost_len;
 	float special_timer;
 	// PRO AUTOPILOT (ship_player.c): whether the AI's driving has the player's
 	// ship this tick, and the AI's own speed, kept apart from `speed` - the
@@ -282,6 +338,11 @@ typedef struct ship_t {
 	// ship_draw() after the draw, so it is exactly what was on screen and not
 	// whatever the last simulation sub-step left behind.
 	mat4_t mat_prev;
+	// This frame's world to last frame's, as drawn (mat_prev times the inverse
+	// of mat, set by ship_draw): what anything carried by the ship - its
+	// flames - hands the motion pass, so it moves with the hull and not with
+	// the road behind it (render_motion_anchors, FRAME_INTERP.md).
+	mat4_t mat_motion;
 	Object *model;
 	// A handle into the renderer's shadow-model table, or -1. Registered from
 	// ships_init; see there for why the exhaust plume's shadow does not move.
@@ -417,6 +478,18 @@ void ships_load(void);
 // from, and whether any on the grid is from one.
 void ships_set_hulls(const int *game, const int *team, int player, const uint16_t *later, int later_len);
 int ship_hull_game(int pilot);
+// HUNT's events for the HUD (ship.c): a point scored and a knock-out, the
+// newest first, with the fun_clock they happened at. HUD only - the battle's
+// state is the ships' own fields.
+#define HUNT_RESPAWN 3.0f
+#define HUNT_EV_POINT 1
+#define HUNT_EV_KNOCK 2
+typedef struct { int kind, pilot, other; float t; } hunt_event_t;
+int hunt_events(hunt_event_t *out, int max);
+void hunt_events_reset(void);
+// The hull's thin edges for the cartoon ink (ship.c): each a, b and its face's
+// normal, in object space.
+int ship_ink_edges(int ship, const vec3_t (**edges)[3]);
 int ship_hull_team(int pilot);
 const char *ship_pilot_name(int pilot);
 bool ships_any_hull_game(int game);
@@ -449,6 +522,11 @@ bool ship_weapon_bank_on(const ship_t *s);
 // steers round mines (16 Nov; the author: keep the new autopilot in the game).
 bool ship_pro_driver(const ship_t *s);
 void ship_pro_hit(ship_t *self, float keep);
+bool ship_fun_hit(ship_t *self, ship_t *from, int weapon_type);   // FUN's spin-out; false when the FUN rules are not in force
+bool ship_fun_spinning(const ship_t *self);
+void ship_fun_bounce(ship_t *self, float squash, float stretch);   // FUN: a kick to the drawn hull's springs
+void ships_fun_bounce_all(float squash, float stretch);
+int ship_fun_drift_stage(const ship_t *self);   // 0-3 by the charge held
 extern int ship_player_wall_hits;
 void ship_weapon_bank_sync(ship_t *s);
 bool ship_weapon_bank_can_take(ship_t *s);
@@ -479,6 +557,8 @@ typedef struct {
 	float radius_y;
 	float burn;
 	uint32_t seed;
+	float overdrive;   // FUN's OVERDRIVE on this ship, 0-1: the flame longer, brighter and gold
+	int ship;          // its index in g.ships
 } ship_exhaust_t;
 
 // Each drawn ship's exhaust as a whole (CINEMATIC, 18 Oct, for the jets as

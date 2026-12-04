@@ -2761,6 +2761,14 @@ uint16_t render_gl_texture_create(uint32_t tw, uint32_t th, rgba_t *pixels) {
 
 void render_gl_texture_mark_cutout(uint16_t texture_index) { (void)texture_index; }
 void render_gl_set_grass_detail(float strength) { (void)strength; }
+bool render_gl_font_sheet(const char *glyphs, int cols, int cell, float outline, rgba_t *pixels, float *advance) {
+	(void)glyphs; (void)cols; (void)cell; (void)outline; (void)pixels; (void)advance;
+	return false;
+}
+void render_gl_texture_mark_smooth(uint16_t texture_index) { (void)texture_index; }
+bool render_gl_fun_icons(int style, int count, int cols, int cell, rgba_t *pixels) { (void)style; (void)count; (void)cols; (void)cell; (void)pixels; return false; }
+void render_gl_set_sprite_sway(float lean, float stretch, bool hang) { (void)lean; (void)stretch; (void)hang; }
+
 bool render_gl_load_image(const char *path, uint32_t width, uint32_t height, rgba_t *pixels) {
 	(void)path; (void)width; (void)height; (void)pixels;
 	return false;
@@ -2894,6 +2902,9 @@ float render_gl_edr_headroom(void) { return 1.0f; }
 float render_gl_gpu_time_ms(void) { return 0.0f; }
 void render_gl_debug_remint_scalers(void) {}
 void render_gl_set_prev_model_mat(mat4_t *m) { (void)m; }
+bool render_gl_motion_anchors(void) { return false; }
+void render_gl_set_framegen(bool on) { (void)on; }
+bool render_gl_framegen(void) { return false; }
 void render_gl_set_reactive(float amount) { (void)amount; }
 // REMASTER is a Metal-arm mode (PHOTOREAL.md M3). The GL arm answers honestly
 // rather than pretending: it shades straight into an 8-bit display-space
@@ -2915,6 +2926,12 @@ bool render_gl_indoor(void) { return false; }
 void render_gl_set_cinematic(bool enabled) { (void)enabled; }
 bool render_gl_cinematic(void) { return false; }
 float render_gl_draw_distance(void) { return RENDER_FADEOUT_FAR; }
+float render_gl_display_emissive(float level, float room) { (void)level; (void)room; return 0.0f; }
+float render_gl_display_irradiance(float level) { (void)level; return 0.0f; }
+void render_gl_set_exposure_interior(float roofed, float day_ev, float night_ev) { (void)roofed; (void)day_ev; (void)night_ev; }
+void render_gl_set_track_class(int cls) { (void)cls; }
+void render_gl_set_cartoon_road(const float *deck, const float *kerb_a, const float *kerb_b, float band) { (void)deck; (void)kerb_a; (void)kerb_b; (void)band; }
+void render_gl_set_cartoon_arrows(const float *arrows, int count) { (void)arrows; (void)count; }
 bool render_gl_ab_off_for(const char *feature) { (void)feature; return false; }
 // The GL arm has no ray tracing, so the world geometry has nowhere to go. The
 // load-time bakes still cast into the same soup on the CPU, as they always did.
@@ -2968,6 +2985,7 @@ void render_gl_set_rain(float amount, float speed_mps) { (void)amount; (void)spe
 void render_gl_set_slope_grass(int cliff_texture, int grass_texture) { (void)cliff_texture; (void)grass_texture; }
 void render_gl_set_fields(float strength, float size_m, uint32_t seed, int ground_texture) { (void)strength; (void)size_m; (void)seed; (void)ground_texture; }
 void render_gl_set_grade(const float *day, const float *night) { (void)day; (void)night; }
+void render_gl_set_cartoon(const float *look, int count) { (void)look; (void)count; }
 void render_gl_set_heat_sources(const render_heat_t *sources, int count) { (void)sources; (void)count; }
 void render_gl_set_glint_emitters(const render_glint_t *emitters, int count) { (void)emitters; (void)count; }
 void render_gl_set_focus(float distance, float strength) { (void)distance; (void)strength; }
@@ -2983,7 +3001,9 @@ void render_gl_set_point_lights(const render_point_light_t *lights, int count) {
 void render_gl_set_spot_lights(const render_spot_light_t *lights, int count) { (void)lights; (void)count; }
 void render_gl_set_terrain(const tris_t *tris, int count, const uint16_t *textures) { (void)tris; (void)count; (void)textures; }
 void render_gl_draw_terrain(void) {}
+void render_gl_set_world_cards(const tris_t *tris, int count, const uint16_t *textures) { (void)tris; (void)count; (void)textures; }
 void render_gl_set_terrain_prepass(bool on) { (void)on; }
+void render_gl_set_terrain_snow(bool on) { (void)on; }
 void render_gl_set_surface_hue(bool on) { (void)on; }
 void render_gl_set_baked_light(float k, float keep) { (void)k; (void)keep; }
 bool render_gl_headlamps(void) { return false; }
@@ -3054,6 +3074,7 @@ void render_gl_scrub_time_of_day(float hours) { (void)hours; }
 float render_gl_time_of_day(void) { return -1.0f; }
 int render_gl_sun_preset(void) { return 0; }
 const char *render_gl_sun_preset_name(void) { return "NONE"; }
+bool render_gl_sun_direction(float *xyz) { (void)xyz; return false; }
 
 
 // The GL arm of the render.h interface. Generated from the one list in

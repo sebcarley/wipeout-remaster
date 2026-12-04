@@ -122,12 +122,24 @@ typedef struct {
 // violet-white, bigger and brighter, so it reads as the lethal one.
 #define ZAP_KIND_PLASMA  2
 #define ZAP_KIND_GOLD    3   // a shot the REFLECTOR sent back: its flash and first half second of trail
+#define ZAP_KIND_HUNTER  4   // FUN's HUNTER: red
 #define ZAP_BOLTS_MAX 16
 // The bolt's ionised trail, laid along the path it flew this step, as
 // trails_lay; `count` and `owed` belong to the weapon.
 void zap_trail_lay(vec3_t from, vec3_t to, float dt, uint32_t seed, int kind, uint32_t *count, float *owed);
 // A hit: a flash and a spray of arcs, carried at `carry`.
 void zaps_burst(vec3_t pos, vec3_t carry, uint32_t seed, int kind);
+// FUN's items (particle.c, FUN'S ITEM EFFECTS): a lightning bolt down onto
+// a struck ship (STATIC), and a ring out from a ship (PULSE). CARTOON only.
+void fun_static_bolt(vec3_t pos, uint32_t seed);
+void fun_pulse_ring(int pilot);
+// FUN's BOOST HOOPS and HAZARDS (session 10): one simulation step of them,
+// after the ships have moved; and the gust blowing now, -1 to 1 (0 none).
+void fun_world_step(void);
+// FUN: `shells` fireworks over the start straight, from a seed (no random draw).
+void fireworks_fun(int shells, uint32_t seed);
+int fun_hoops_count(void);   // boost hoops on the loaded circuit (FUN)
+float fun_gust_now(void);
 // A quake front's record: begin when it is fired (or forks), hit each section
 // as it reaches it, end when it stops. Begin takes one cosmetic draw.
 struct section_t;
@@ -181,6 +193,16 @@ typedef struct {
 	float remaining;
 	uint32_t seed;
 } fx_gravity_t;
+// THE FORCE WALL (3 Dec; particle.c walls_draw): the road's two edges at its
+// foot, the road's normal, its age and what is left of it.
+typedef struct {
+	vec3_t left, right;
+	vec3_t up;
+	float age, remaining;
+	float strength;   // 1 fresh, less with each ship it has stopped
+	uint32_t seed;
+	int owner;
+} fx_wall_t;
 // A weapon struck a shielded ship at `world` (weapon_collides_with_ship).
 void shields_note_hit(int pilot, vec3_t world);
 // THE PIT LANE'S RECHARGE (1 Nov, WISHLIST_24H P), 2097 races: the pit faces
@@ -204,5 +226,11 @@ typedef struct {
 
 // The vector look: a live pad's face, to be drawn as strokes (track.c).
 void particles_vector_pad(tris_t t0, tris_t t1, vec3_t fwd, bool boost);
+
+// FUN's sky show (particle.c): balloons, a display team, confetti, a saucer.
+void funsky_reset(void);
+void funsky_note_count(int count);
+void funsky_note_go(void);
+void funsky_draw(void);
 
 #endif

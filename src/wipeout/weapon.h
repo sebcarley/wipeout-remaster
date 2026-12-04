@@ -73,7 +73,49 @@ void weapon_announce(int type);
 #define WEAPON_TYPE_REFLECTOR    15
 #define WEAPON_TYPE_MULTI        16
 #define WEAPON_TYPE_GRAVITY      17
-#define WEAPON_TYPE_MAX      18
+// FUN'S NEW ITEMS (FUN_MODE.md session 5; weapon.c, FUN'S NEW ITEMS), drawn
+// at pads only under the FUN rules. Appended: no number above moves.
+//   HUNTER    flies the road to whoever is FIRST, circles it, strikes
+//   OVERDRIVE seven seconds immune and faster; what it touches spins out
+//   STATIC    every ship AHEAD is struck in turn and loses its held item
+//   PULSE     a ring: nearby ships spin out, shots in flight are destroyed
+//   DART      a rocket that bounces off the walls
+#define WEAPON_TYPE_HUNTER       18
+#define WEAPON_TYPE_OVERDRIVE    19
+#define WEAPON_TYPE_STATIC       20
+#define WEAPON_TYPE_PULSE        21
+#define WEAPON_TYPE_DART         22
+// THE FORCE WALL (3 Dec; the author: "I guess you could allow the force wall from WO3.
+// It looks cool at least"). WipEout 3's own, under WipEout 3's rules only: a
+// wall of energy across the road a few sections ahead of the ship that fired
+// it, standing six seconds; any other unshielded ship that flies through it
+// is braked hard and loses energy, and the third to hit it breaks it. Its
+// look and numbers are this fork's - nothing was decoded from the disc.
+// Appended: no number above moves.
+#define WEAPON_TYPE_FORCE_WALL   23
+#define WEAPON_TYPE_MAX      24
+#define FORCE_WALL_AHEAD     7        // sections ahead of the firer it stands
+#define FORCE_WALL_DURATION  6.0f
+#define FORCE_WALL_ARM       0.25f    // seconds before it bites
+#define FORCE_WALL_KEEP      0.45f    // the share of its velocity a ship keeps
+#define FORCE_WALL_HITS      3        // ships it stops before it breaks
+#define FORCE_WALL_HEIGHT    900.0f   // world units: about 6.4 m
+#define FUN_HUNTER_SPEED    70000.0f  // world units a second along the road: 500 m/s
+#define FUN_HUNTER_UP       840.0f    // 6 m over the line ships fly
+#define FUN_HUNTER_REACH    9000.0f   // it begins to circle this near its target
+#define FUN_HUNTER_CIRCLE   1.1f      // seconds round its target before it strikes
+#define FUN_HUNTER_BLAST    2800.0f   // 20 m: ships this near the strike spin out too
+#define FUN_HUNTER_LIFE     40.0f
+#define FUN_STATIC_GAP      0.25f     // seconds between strikes
+#define FUN_PULSE_SHOTS     9800.0f   // 70 m: shots in flight this near are destroyed
+#define FUN_PULSE_SHIPS     5600.0f   // 40 m: ships this near spin out
+#define FUN_OVERDRIVE_TIME  7.0f
+#define FUN_OVERDRIVE_THRUST 1.3f     // the player's thrust, and so top speed, while it lasts
+#define FUN_DART_BOUNCES    10        // walls it bounces off (the author, 30 Nov: three ended within a second)
+#define FUN_DART_GAP        0.12f     // seconds: touches closer than this are one bounce
+#define FUN_DART_RESTITUTION 0.8f     // the share of its speed into a wall it keeps out of it
+#define FUN_GUARD_HOLD      0.22f     // FIRE held this long trails the item as a GUARD
+#define FUN_VICTORY_TIME    0.9f      // the roll over the finish line
 #define WEAPON_REFLECTOR_DURATION (150 * (1.0/30.0))
 #define WEAPON_GRAVITY_DURATION   (360 * (1.0/30.0))
 // THE PULL, STRONGER (21 Nov; the author: "Yes, stronger pull"). At 9,000 over 30 m
@@ -99,10 +141,20 @@ void weapon_announce(int type);
 // 2097 TRACK: a weapon for the ship, rolled from 2097's own pickup odds
 // (weapon.c), or for a rival's attack.
 int weapon_get_xl_type(ship_t *ship);
+// FUN's items (weapon.c, FUN'S ITEMS): the draw at a pad by place, what the
+// roulette shows a given time before it lands, and how long it spins.
+#define FUN_ROULETTE_TIME (1.5f / 1.3f)
+int weapon_get_fun_type(ship_t *ship);
+int weapon_fun_roulette_tick(float left);
+int weapon_fun_roulette_shown(int final_type, float left);
+bool weapon_rev_con_parked(void);
 int weapon_get_xl_attack_type(int chance);
+int weapon_get_fun_attack_type(int rank, int chance);
 // 2097 TRACK: a plasma bolt charging, for the HUD's charge bar (0 none, else
 // the charge done, 0..1).
 float weapons_plasma_charge(ship_t *ship);
+// FUN: hunters in flight that are aimed at `ship`.
+int weapons_hunters_at(ship_t *ship);
 
 #define WEAPON_MINE_COUNT 5
 
@@ -150,7 +202,7 @@ float weapons_gravity_depth(ship_t *ship);
 lights_rgb_t weapon_lights_colour(int type);
 
 // A mine for the replay's audit and its weapon camera: laid, not flown.
-#define WEAPON_TYPE_IS_LAID(T) ((T) == WEAPON_TYPE_MINE || (T) == WEAPON_TYPE_GRAVITY)
+#define WEAPON_TYPE_IS_LAID(T) ((T) == WEAPON_TYPE_MINE || (T) == WEAPON_TYPE_GRAVITY || (T) == WEAPON_TYPE_FORCE_WALL)
 
 #define WEAPON_TYPE_IS_HOMING(T) \
 	((T) == WEAPON_TYPE_MISSILE || (T) == WEAPON_TYPE_EBOLT || (T) == WEAPON_TYPE_REV_CON || (T) == WEAPON_TYPE_MULTI)
@@ -196,6 +248,8 @@ void weapons_snapshot(int slot);
 void weapons_restore(int slot);
 // Every armed gravity mine (particle.c draws its well).
 int weapons_gravity(fx_gravity_t *out, int max);
+// Every force wall standing (particle.c draws it).
+int weapons_walls(fx_wall_t *out, int max);
 // Every flare burning (photoreal only; particle.c draws them).
 int weapons_flares(fx_flare_src_t *out, int max);
 int weapon_get_random_type(int type_class);

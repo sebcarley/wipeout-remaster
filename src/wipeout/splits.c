@@ -39,6 +39,12 @@ static bool delta_valid = false;
 
 static void splits_filename(char *buffer, int len) {
 	snprintf(buffer, len, race_is_xl() ? "splits-c%d-xl%d-h%d.dat" : race_is_wo3() ? "splits-c%d-wo3%d-h%d.dat" : "splits-c%d-t%d-h%d.dat", g.race_class, race_is_xl() ? race_is_xl() : race_is_wo3() ? race_is_wo3() : g.circut, g.highscore_tab);
+	// FUN's are its own files (session 11).
+	if (race_fun_rules() && len > 8) {
+		char own[96];
+		snprintf(own, sizeof(own), "fun-%s", buffer);
+		snprintf(buffer, len, "%s", own);
+	}
 }
 
 static void splits_reset_lap(void) {
@@ -204,6 +210,12 @@ static bool ghost_on = false;
 
 static void ghost_filename(char *buffer, int len) {
 	snprintf(buffer, len, race_is_xl() ? "ghost-c%d-xl%d.dat" : race_is_wo3() ? "ghost-c%d-wo3%d.dat" : "ghost-c%d-t%d.dat", g.race_class, race_is_xl() ? race_is_xl() : race_is_wo3() ? race_is_wo3() : g.circut);
+	// FUN's are its own files (session 11).
+	if (race_fun_rules() && len > 8) {
+		char own[96];
+		snprintf(own, sizeof(own), "fun-%s", buffer);
+		snprintf(buffer, len, "%s", own);
+	}
 }
 
 void ghost_init(void) {

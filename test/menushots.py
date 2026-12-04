@@ -53,7 +53,7 @@ WALK_CLASSIC = [
 WALK_MODERN = [
 	(['select'], 'title'),
 	(['select'], 'front'),
-	(['down', 'down', 'down', 'select'], 'options'),
+	(['down', 'down', 'down', 'down', 'select'], 'options'),   # RACE, FUN, REPLAYS, BEST TIMES, OPTIONS, QUIT
 	(['select'], 'display'),
 	(['down', 'down', 'down', 'down', 'down', 'select'], 'hdr'),
 	(['down', 'down'], 'hdr-black'),
@@ -70,7 +70,7 @@ WALK_MODERN = [
 	(['up', 'select'], 'nowplaying'),         # the last row, round the top
 	(['back', 'back', 'back', 'up', 'select'], 'besttimes'),
 	(['back', 'down', 'down', 'select'], 'confirm'),
-	(['select', 'up', 'up', 'up', 'up', 'select'], 'racetype'),
+	(['select', 'up', 'up', 'up', 'up', 'up', 'select'], 'racetype'),
 ] + TAIL_MODERN + [
 	# The circuit page's preview: over the circuit, then along it, for each game
 	# (where the walk above ended on that page).

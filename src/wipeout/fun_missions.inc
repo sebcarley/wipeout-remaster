@@ -1,0 +1,32 @@
+// FUN's mission cards: kind, track id, laps, lower-is-better, bronze / silver / gold.
+// Thresholds from PILOT+ flying each card (FUN_MODE.md section 10, session 13).
+	{FUN_MISSION_SPRINT, 0, 1, true, {92.70f, 81.60f, 74.20f}},   // 1
+	{FUN_MISSION_SPRINT, 7, 1, true, {58.70f, 51.60f, 46.90f}},   // 2
+	{FUN_MISSION_SPRINT, 15, 1, true, {52.80f, 46.50f, 42.20f}},   // 3
+	{FUN_MISSION_SPRINT, 3, 1, true, {91.20f, 80.30f, 73.00f}},   // 4
+	{FUN_MISSION_SPRINT, 10, 1, true, {73.80f, 64.90f, 59.00f}},   // 5
+	{FUN_MISSION_SPRINT, 18, 1, true, {57.00f, 50.10f, 45.60f}},   // 6
+	{FUN_MISSION_HOOPS, 1, 2, false, {0.20f, 0.50f, 0.80f}},   // 7
+	{FUN_MISSION_HOOPS, 8, 2, false, {0.20f, 0.50f, 0.80f}},   // 8
+	{FUN_MISSION_HOOPS, 16, 2, false, {0.20f, 0.50f, 0.80f}},   // 9
+	{FUN_MISSION_HOOPS, 4, 2, false, {0.20f, 0.50f, 0.80f}},   // 10
+	{FUN_MISSION_HOOPS, 11, 2, false, {0.20f, 0.50f, 0.80f}},   // 11
+	{FUN_MISSION_HOOPS, 2, 2, false, {0.20f, 0.50f, 0.80f}},   // 12
+	{FUN_MISSION_HITS, 2, 2, false, {3.00f, 6.00f, 10.00f}},   // 13
+	{FUN_MISSION_HITS, 9, 2, false, {3.00f, 6.00f, 10.00f}},   // 14
+	{FUN_MISSION_HITS, 17, 2, false, {3.00f, 6.00f, 10.00f}},   // 15
+	{FUN_MISSION_HITS, 5, 2, false, {3.00f, 6.00f, 10.00f}},   // 16
+	{FUN_MISSION_HITS, 12, 2, false, {3.00f, 6.00f, 10.00f}},   // 17
+	{FUN_MISSION_HITS, 20, 2, false, {3.00f, 6.00f, 10.00f}},   // 18
+	{FUN_MISSION_CLEAN, 6, 2, true, {5.00f, 3.00f, 1.00f}},   // 19
+	{FUN_MISSION_CLEAN, 13, 2, true, {5.00f, 3.00f, 1.00f}},   // 20
+	{FUN_MISSION_CLEAN, 21, 2, true, {5.00f, 3.00f, 1.00f}},   // 21
+	{FUN_MISSION_CLEAN, 1, 2, true, {5.00f, 3.00f, 1.00f}},   // 22
+	{FUN_MISSION_CLEAN, 14, 2, true, {5.00f, 3.00f, 1.00f}},   // 23
+	{FUN_MISSION_CLEAN, 22, 2, true, {5.00f, 3.00f, 1.00f}},   // 24
+	{FUN_MISSION_CLIMB, 3, 1, true, {6.00f, 3.00f, 1.00f}},   // 25
+	{FUN_MISSION_CLIMB, 8, 1, true, {6.00f, 3.00f, 1.00f}},   // 26
+	{FUN_MISSION_CLIMB, 16, 1, true, {6.00f, 3.00f, 1.00f}},   // 27
+	{FUN_MISSION_CLIMB, 1, 1, true, {6.00f, 3.00f, 1.00f}},   // 28
+	{FUN_MISSION_CLIMB, 11, 1, true, {6.00f, 3.00f, 1.00f}},   // 29
+	{FUN_MISSION_CLIMB, 20, 1, true, {6.00f, 3.00f, 1.00f}},   // 30

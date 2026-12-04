@@ -150,6 +150,8 @@ void ship_player_update_intro_await_three(ship_t *self) {
 	if (self->update_timer <= UPDATE_TIME_THREE) {
 		scene_wo3_count(3);
 		lights_countdown(3);
+		ships_fun_bounce_all(3.0f, 0.0f);   // FUN: the grid bounces on each count
+		funsky_note_count(3);
 		sfx_t *sfx = sfx_play(SFX_VOICE_COUNT_3);
 		self->update_func = ship_player_update_intro_await_two;
 	}
@@ -161,6 +163,8 @@ void ship_player_update_intro_await_two(ship_t *self) {
 	if (self->update_timer <= UPDATE_TIME_TWO) {
 		scene_set_start_booms(1);
 		lights_countdown(2);
+		funsky_note_count(2);
+		ships_fun_bounce_all(3.5f, 0.0f);
 		sfx_t *sfx = sfx_play(SFX_VOICE_COUNT_2);
 		self->update_func = ship_player_update_intro_await_one;
 	}
@@ -172,13 +176,15 @@ void ship_player_update_intro_await_one(ship_t *self) {
 	if (self->update_timer <= UPDATE_TIME_ONE) {
 		scene_set_start_booms(2);
 		lights_countdown(1);
+		funsky_note_count(1);
+		ships_fun_bounce_all(4.0f, 0.0f);
 		sfx_t *sfx = sfx_play(SFX_VOICE_COUNT_1);
 		self->update_func = ship_player_update_intro_await_go;
 	}
 }
 
 void ship_player_start_window(ship_t *self, float *lo, float *hi) {
-	bool easy = save.start_boost_easy;
+	bool easy = save.start_boost_easy || race_fun_rules();   // FUN forces the easy window
 	*lo = easy ? 520.0f : 680.0f;
 	*hi = easy ? fminf(800.0f, self->thrust_max - 5.0f) : 700.0f;
 }
@@ -195,6 +201,9 @@ void ship_player_update_intro_await_go(ship_t *self) {
 	if (self->update_timer <= UPDATE_TIME_GO) {
 		scene_set_start_booms(3);
 		lights_countdown(0);
+		ships_fun_bounce_all(0.0f, 5.0f);   // and stretches away at GO
+		funsky_note_go();
+		g.fun_hunt_t0 = g.fun_clock;   // HUNT's clock runs from GO
 		sfx_t *sfx = sfx_play(SFX_VOICE_COUNT_GO);
 		autopilot_note_race_start();
 		race_benchmark_note_go();
@@ -214,7 +223,7 @@ void ship_player_update_intro_await_go(ship_t *self) {
 			// 520 up to just under the ship's own maximum - from the start of
 			// "one" to half a second after - so holding thrust all through
 			// the count still stalls, and halves the stall.
-			bool easy = save.start_boost_easy;
+			bool easy = save.start_boost_easy || race_fun_rules();   // FUN forces the easy window
 			float lo, hi;
 			ship_player_start_window(self, &lo, &hi);
 			float stall_time = UPDATE_TIME_STALL;
@@ -293,7 +302,7 @@ void ship_player_update_intro_general(ship_t *self) {
 	// pickup and never on the grid), the throttle opens exactly as long before
 	// GO as puts the thrust in the middle of the window.
 	if (self->pilot == g.pilot && save.autopilot_pro == 3 && autopilot_drives_from_grid() && autopilot_early_thrust() <= 0.0f && g.race_type != RACE_TYPE_ZONE) {
-		bool easy = save.start_boost_easy;
+		bool easy = save.start_boost_easy || race_fun_rules();   // FUN forces the easy window
 		float aim = easy ? (520.0f + fminf(800.0f, self->thrust_max - 5.0f)) * 0.5f : 690.0f;
 		th = (self->update_timer - UPDATE_TIME_GO) <= aim / SHIP_THRUST_RATE ? 1.0f : 0.0f;
 	}
@@ -454,6 +463,17 @@ static float pilot_weapon_score(ship_t *self, int type, float held, const pilot_
 			}
 			return 0.0f;
 		}
+		// FUN's five (session 5): the hunter and the static from anywhere but
+		// the front, the pulse on a shot about to land or a ship alongside,
+		// overdrive on a straight.
+		case WEAPON_TYPE_HUNTER:
+			return self->position_rank > 1 ? 70.0f : 0.0f;
+		case WEAPON_TYPE_STATIC:
+			return self->position_rank > 2 ? 65.0f : (self->position_rank > 1 && held > 6.0f) ? 30.0f : 0.0f;
+		case WEAPON_TYPE_OVERDRIVE:
+			return (w->straight && !w->jump) ? 45.0f : 0.0f;
+		case WEAPON_TYPE_PULSE:
+			return (w->incoming > 0 && w->eta < 0.8f) ? 125.0f : (w->behind_near <= 2 || w->ahead_near <= 2) ? 45.0f : 0.0f;
 		case WEAPON_TYPE_MISSILE:
 		case WEAPON_TYPE_EBOLT:
 		case WEAPON_TYPE_REV_CON:
@@ -466,12 +486,14 @@ static float pilot_weapon_score(ship_t *self, int type, float held, const pilot_
 			}
 			return 0.0f;
 		case WEAPON_TYPE_ROCKET:
+		case WEAPON_TYPE_DART:
 		case WEAPON_TYPE_SUPER_ROCKET:
 			return (w->ahead_near <= 5 && w->ahead_aim > 0.985f) ? 45.0f : 0.0f;
 		case WEAPON_TYPE_PLASMA:
 			return (w->ahead_near >= 2 && w->ahead_near <= 7 && w->ahead_aim > 0.992f) ? 55.0f : 0.0f;
 		case WEAPON_TYPE_MINE:
 		case WEAPON_TYPE_GRAVITY:
+		case WEAPON_TYPE_FORCE_WALL:
 			// Dropped on a pursuer, and on one that is attacking first.
 			return w->behind_near >= 1 && w->behind_near <= 8 ? (w->called ? 65.0f : 40.0f) : 0.0f;
 		case WEAPON_TYPE_TURBO:
@@ -641,7 +663,17 @@ static int ship_player_pro_fire_decide(ship_t *self) {
 				rear = true;
 			}
 			break;
+		case WEAPON_TYPE_HUNTER:
+			fire = self->position_rank > 1;
+			break;
+		case WEAPON_TYPE_STATIC:
+			fire = self->position_rank > 2 || held > 6.0f;
+			break;
+		case WEAPON_TYPE_PULSE:
+			fire = threat || behind_near <= 2 || ahead_near <= 2;
+			break;
 		case WEAPON_TYPE_ROCKET:
+		case WEAPON_TYPE_DART:
 		case WEAPON_TYPE_SUPER_ROCKET:
 			fire = ahead_near <= 5 && ahead_aim > 0.985f;
 			break;
@@ -650,6 +682,7 @@ static int ship_player_pro_fire_decide(ship_t *self) {
 			break;
 		case WEAPON_TYPE_MINE:
 		case WEAPON_TYPE_GRAVITY:
+		case WEAPON_TYPE_FORCE_WALL:
 			fire = behind_near >= 1 && behind_near <= 8;
 			break;
 		case WEAPON_TYPE_SHIELD:
@@ -2821,8 +2854,115 @@ static void ship_player_pro_autopilot_end(ship_t *self) {
 #define SLIP_SLING_TIME  1.0f
 #define SLIP_BLAST_LOSS  0.04f
 
+// FUN'S DRIFT BOOST (FUN_MODE.md 4.4, session 3), modelled on the slipstream
+// below: a charge, a release, a thrust multiplier. Hold ONE airbrake through
+// a bend while the ship turns that way and the charge builds, faster the
+// harder it turns: three stages at drift_stage_at seconds. Let the brake go
+// and the stage reached pays out - a kick along the nose and DRIFT_THRUST more
+// thrust for the stage's time. Both brakes are braking, not drifting. Lost on
+// touching a wall and on a spin-out. Any ship on the player's physics earns
+// it (a rival on the PILOT airbrakes through bends too, though its planner
+// does not know the boost exists); every term is the ship's own state, so a
+// replay follows. WIPEOUT_FUN_DRIFT=0 switches it off; a number scales it.
+#define DRIFT_BRAKE_ON  90.0f     // of the airbrake's 256
+#define DRIFT_YAW_MIN  -0.05f     // rad/s of the stick's own turn, the brake's way: the stick must not fight the brake (MEASURED: the airbrake itself turns the ship 0.6-0.7 rad/s; a quarter stick adds 0.05, a half stick 0.36)
+#define DRIFT_SPEED_MIN 6000.0f   // velocity units: no charge at a crawl
+#define DRIFT_GRACE     0.12f     // a brake let go for less than this is still held
+#define DRIFT_THRUST    0.8f
+static const float drift_stage_at[3] = {0.6f, 1.3f, 2.2f};
+static const float drift_boost_time[3] = {0.4f, 0.8f, 1.3f};
+static const float drift_kick[3] = {0.03f, 0.055f, 0.085f};   // of the ship's speed, along the nose
+
+int ship_fun_drift_stage(const ship_t *self) {
+	return self->drift_charge >= drift_stage_at[2] ? 3 : self->drift_charge >= drift_stage_at[1] ? 2 : self->drift_charge >= drift_stage_at[0] ? 1 : 0;
+}
+
+static float ship_fun_drift(ship_t *self, bool player) {
+	float scale = race_fun_rules() ? autopilot_fun_drift() : 0.0f;
+	if (scale <= 0.0f || flags_not(self->flags, SHIP_RACING)) {
+		self->drift_charge = 0;
+		self->drift_side = 0;
+		self->drift_stage = 0;
+		self->drift_boost = 0;
+		return 1.0f;
+	}
+	float dt = system_tick();
+	bool left = self->brake_left > DRIFT_BRAKE_ON, right = self->brake_right > DRIFT_BRAKE_ON;
+	int side = (left && !right) ? 1 : (right && !left) ? -1 : 0;
+	float yaw = self->angular_velocity.y * (float)side;   // positive: turning the brake's way
+	bool grounded = flags_not(self->flags, SHIP_FLYING);
+	bool lost = self->wall_scrape_age < 0.05f || self->fun_spin > 0.0f || (left && right);
+	bool drifting = side != 0 && grounded && !lost && self->speed > DRIFT_SPEED_MIN &&
+		yaw > DRIFT_YAW_MIN && (self->drift_side == 0 || self->drift_side == side);
+	if (lost) {
+		if (player && self->drift_charge >= drift_stage_at[0] && autopilot_weapon_debug()) {
+			printf("drift: t=%.2f p%d LOST at %.2f s\n", autopilot_race_seconds(), self->pilot, self->drift_charge);
+		}
+		self->drift_charge = 0;
+		self->drift_side = 0;
+		self->drift_stage = 0;
+		self->drift_grace = 0;
+	}
+	else if (drifting) {
+		float hard = clamp(0.8f + yaw / 0.8f, 0.8f, 1.25f);   // a second of drift is about a second of charge, more with the stick hard over
+		self->drift_charge = fminf(self->drift_charge + dt * hard, drift_stage_at[2] + 0.5f);
+		self->drift_side = (int8_t)side;
+		self->drift_grace = 0;
+		int stage = ship_fun_drift_stage(self);
+		if (stage != self->drift_stage) {
+			self->drift_stage = (uint8_t)stage;
+			if (player) {
+				// A chirp a stage, rising; sparks off the inside wing tip.
+				sfx_t *s = sfx_play(SFX_FUN_DRIFT);
+				if (s) {
+					s->pitch = 0.8f + 0.22f * (float)stage;
+					s->volume = 0.6f;
+				}
+				game_rumble(0.15f + 0.1f * (float)stage, 0.3f, 0.08f);
+				vec3_t tip = vec3_transform(self->wing_tip[side > 0 ? 0 : 1], &self->mat);
+				sparks_burst(tip, self->dir_up, self->dir_right, self->velocity, 6 + 4 * stage, 0.4f);
+			}
+		}
+	}
+	else if (self->drift_side != 0) {
+		// Let go (or the turn ended): after a short grace the stage pays out.
+		self->drift_grace += dt;
+		if (self->drift_grace > DRIFT_GRACE) {
+			int stage = ship_fun_drift_stage(self);
+			if (stage > 0) {
+				self->drift_boost_len = drift_boost_time[stage - 1];
+				self->drift_boost = self->drift_boost_len;
+				ship_fun_bounce(self, 0.0f, 3.5f + (float)stage);
+				self->velocity = vec3_add(self->velocity, vec3_mulf(self->dir_forward, self->speed * drift_kick[stage - 1] * scale));
+				if (player) {
+					sfx_t *s = sfx_play(SFX_FUN_BOOST);
+					if (s) {
+						s->pitch = 0.85f + 0.1f * (float)stage;
+						s->volume = 0.7f;
+					}
+					game_rumble(0.3f + 0.15f * (float)stage, 0.8f, 0.25f);
+					camera_note_boost(&g.camera);
+				}
+				if (autopilot_weapon_debug()) {
+					printf("drift: t=%.2f p%d BOOST stage %d after %.2f s\n", autopilot_race_seconds(), self->pilot, stage, self->drift_charge);
+				}
+			}
+			self->drift_charge = 0;
+			self->drift_side = 0;
+			self->drift_stage = 0;
+			self->drift_grace = 0;
+		}
+	}
+	float k = 1.0f;
+	if (self->drift_boost > 0.0f) {
+		k += DRIFT_THRUST * scale;
+		self->drift_boost = fmaxf(self->drift_boost - dt, 0.0f);
+	}
+	return k;
+}
+
 static float ship_player_slipstream(ship_t *self) {
-	if (!save.slipstream || flags_not(self->flags, SHIP_RACING)) {
+	if (SLIPSTREAM_PARKED || !(save.slipstream || race_fun_rules()) || flags_not(self->flags, SHIP_RACING)) {
 		self->slip_charge = 0;
 		self->slip_in = false;
 		self->slip_sling = 0;
@@ -3153,6 +3293,14 @@ static void ship_fly_controls(ship_t *self, float steer_left, float steer_right,
 	// will have no influence on the original behavior.
 	self->angular_acceleration = vec3(0, 0, 0);
 
+	// FUN'S SPIN-OUT (ship.c, ship_fun_hit): no steering and no airbrakes
+	// while the hull spins, whoever is flying - the pad, an autopilot or a
+	// rival on the PILOT. The throttle is left alone.
+	if (self->fun_spin > 0.0f) {
+		steer_left = steer_right = 0;
+		brake_left = brake_right = 0;
+	}
+
 	// STEP 5: THE TURN RATE IS HELD, NOT HUNTED. Below, a stick part way over
 	// sets a turn rate to reach, and the ship accelerates at its full turn
 	// rate until it is past it, then decelerates at the full rate until it is
@@ -3295,7 +3443,7 @@ static bool ship_fly_physics(ship_t *self, bool steer_servo, bool player) {
 	// THE DIAL (PILOT_PLUS.md step 5): while the PILOT or PILOT+ flies, the
 	// thrust - and with it the top speed - times the harness's
 	// WIPEOUT_PILOT_PACE_MULT. Never the player's own hands.
-	self->thrust = vec3_mulf(self->dir_forward, self->thrust_mag * 64 * (player ? ship_player_slipstream(self) : 1.0f) * (self->pilot_physics ? pilot_thrust_k : 1.0f));
+	self->thrust = vec3_mulf(self->dir_forward, self->thrust_mag * 64 * (player ? ship_player_slipstream(self) : 1.0f) * (self->pilot_physics ? pilot_thrust_k : 1.0f) * ship_fun_drift(self, player) * (self->fun_overdrive > 0.0f ? FUN_OVERDRIVE_THRUST : 1.0f));
 	self->speed = vec3_len(self->velocity);
 	vec3_t forward_velocity = vec3_mulf(self->dir_forward, self->speed);
 
@@ -3341,6 +3489,9 @@ static bool ship_fly_physics(ship_t *self, bool steer_servo, bool player) {
 		if ((flags_not(self->flags, SHIP_SPECIALED) || self->pilot_physics) && flags_is(face->flags, FACE_BOOST)) {
 			vec3_t track_direction = vec3_sub(self->section->next->center, self->section->center);
 			self->velocity = vec3_add(self->velocity, vec3_mulf(track_direction, 30 * system_tick()));
+			if (self->fun_st < 0.05f && self->fun_st_v < 1.0f) {
+				ship_fun_bounce(self, 0.0f, 5.0f);   // once a pad
+			}
 			if (player) {
 				camera_note_boost(&g.camera);
 			}
@@ -3387,6 +3538,7 @@ static bool ship_fly_physics(ship_t *self, bool steer_servo, bool player) {
 			if (self->air_time > 0.1f) {
 				if (player) {
 					camera_note_landing(&g.camera, closing * 0.5f);
+					ship_fun_bounce(self, clamp(closing / 2500.0f, 1.5f, 6.0f), 0.0f);
 				}
 			}
 			self->air_time = 0;
@@ -4207,7 +4359,8 @@ void ship_player_update_race(ship_t *self) {
 		}
 	}
 	// Harness only: the PRO PLAYER fires what its pads gave it (below).
-	int pro_fire = race_replay_inject(self->pilot, 2, autopilot_pro_player() ? ship_player_pro_fire_decide(self) : 0);
+	// (FUN: the reel's driver waits for the roulette as a player must.)
+	int pro_fire = race_replay_inject(self->pilot, 2, (autopilot_pro_player() && !(race_fun_rules() && self->fun_roulette > 0.0f && self->weapon_type == self->fun_roulette_type)) ? ship_player_pro_fire_decide(self) : 0);
 	if (pro_fire == 3 || pro_fire == 4) {
 		ship_weapon_bank_cycle(self, pro_fire == 3 ? 1 : -1);
 	}
@@ -4438,10 +4591,105 @@ void ship_player_update_race(ship_t *self) {
 	}
 	self->rear_target = ship_player_find_rear_target(self);
 
+	// FUN: the roulette ticks as the slot's picture changes, and lands with
+	// the pickup's own sound; and an alarm beeps while a shot is coming,
+	// faster as it closes. Sound only - the pictures are hud.c's.
+	if (race_fun_rules()) {
+		if (self->fun_roulette > 0.0f) {
+			int k = weapon_fun_roulette_tick(self->fun_roulette);
+			if (k != self->fun_roulette_k) {
+				self->fun_roulette_k = (uint8_t)k;
+				sfx_t *s = sfx_play(SFX_FUN_TICK);
+				if (s) {
+					s->volume = 0.5f;
+					s->pitch = 1.0f + 0.03f * (float)k;
+				}
+			}
+		}
+		else if (self->fun_roulette_k != 0) {
+			self->fun_roulette_k = 0;
+			sfx_play(SFX_FUN_STING);
+		}
+		float eta = 0;
+		bool homing = false;
+		self->fun_alarm -= system_tick();
+		if (self->fun_immune <= 0.0f && weapons_incoming(self, &eta, &homing) > 0 && self->fun_alarm <= 0.0f) {
+			// A soft whoop (SFX_FUN_ALERT), about once a second, a little
+			// higher and sooner again when the shot is nearly here.
+			// (A HUNTER has an alarm of its own: two urgent notes.)
+			sfx_t *s = sfx_play(weapons_hunters_at(self) > 0 ? SFX_FUN_HUNTER : SFX_FUN_ALERT);
+			if (s) {
+				s->pitch = eta < 0.6f ? 1.12f : 1.0f;
+				s->volume = 0.5f;
+			}
+			self->fun_alarm = eta < 0.6f ? 0.55f : 0.9f;
+		}
+	}
+
 	// Fire
 	// self->weapon_type = WEAPON_TYPE_MISSILE; // Test weapon
 
-	if (input_pressed(A_FIRE) && self->weapon_type != WEAPON_TYPE_NONE) {
+	// (FUN: not while the roulette still spins.)
+	// (FUN: not the item still spinning in the roulette - another in the bank
+	// may be fired while it spins.)
+	bool fire_now = input_pressed(A_FIRE) && self->weapon_type != WEAPON_TYPE_NONE && !(race_fun_rules() && self->fun_roulette > 0.0f && self->weapon_type == self->fun_roulette_type);
+	// FUN's GUARD (session 5): FIRE HELD with a mine, a rocket or a dart in
+	// hand trails it behind the ship, where it takes one shot in flight
+	// (weapon_collides_with_ship); letting go throws it - the mines dropped,
+	// the rocket fired. A TAP fires as ever, but on the release: for those
+	// three items FIRE cannot know which it is until FUN_GUARD_HOLD has passed
+	// or the button has come up. Every other item, and every other rule set,
+	// fires on the press as before. All of it is the recorded FIRE input and
+	// fields of the ship, so a replay and a rewind follow.
+	if (race_fun_rules() && autopilot_fun_number("WIPEOUT_FUN_GUARD", 1.0f) > 0.0f) {
+		bool held = input_state(A_FIRE) > 0.5f;
+		int test = (int)autopilot_fun_number("WIPEOUT_FUN_GUARD_TYPE", 0.0f);
+		if (test > 0 && !self->fun_guard && autopilot_race_seconds() >= 1.0f && autopilot_race_seconds() < 1.1f) {
+			self->fun_guard = (uint8_t)test;      // a harness's guard: held all race, until it is spent
+			self->fun_fire_hold = -1.0f;
+		}
+		bool guardable = self->weapon_type == WEAPON_TYPE_MINE || self->weapon_type == WEAPON_TYPE_ROCKET || self->weapon_type == WEAPON_TYPE_DART;
+		if (self->fun_guard) {
+			if (!held && self->fun_fire_hold >= 0.0f) {
+				int in_hand = self->weapon_type;
+				weapons_fire(self, self->fun_guard);
+				self->weapon_type = in_hand;
+				self->fun_guard = 0;
+			}
+			fire_now = false;
+		}
+		else if (self->fun_fire_hold > 0.0f) {
+			if (!guardable) {
+				self->fun_fire_hold = 0.0f;
+			}
+			else if (!held) {
+				self->fun_fire_hold = 0.0f;
+				fire_now = true;                        // a tap: fired on the release
+			}
+			else {
+				self->fun_fire_hold += system_tick();
+				if (self->fun_fire_hold >= FUN_GUARD_HOLD) {
+					self->fun_guard = (uint8_t)self->weapon_type;
+					self->weapon_type = WEAPON_TYPE_NONE;
+					self->fun_fire_hold = 0.0f;
+					ship_weapon_bank_sync(self);
+					ship_fun_bounce(self, -2.0f, 0.0f);
+					if (autopilot_weapon_debug()) {
+						printf("fun: t=%.2f p%d trails a GUARD (type %d)\n", autopilot_race_seconds(), self->pilot, self->fun_guard);
+					}
+				}
+				fire_now = false;
+			}
+		}
+		else if (fire_now && guardable && flags_not(self->flags, SHIP_SHIELDED)) {
+			self->fun_fire_hold = fmaxf((float)system_tick(), 0.0001f);
+			fire_now = false;
+		}
+		else if (self->fun_fire_hold < 0.0f && !self->fun_guard) {
+			self->fun_fire_hold = 0.0f;
+		}
+	}
+	if (fire_now) {
 		if (flags_not(self->flags, SHIP_SHIELDED)) {
 			// 2097's rear fire: DOWN held as FIRE is pressed sends a missile or
 			// an e-bolt back at the rear lock (2097's SetFire / FireWeapon).
@@ -4464,11 +4712,38 @@ void ship_player_update_race(ship_t *self) {
 }
 
 
+// FUN'S QUICK RESCUE (FUN_MODE.md 4.2). The 1995 rescue is 8-9 s and is a
+// three-object handshake with no timeout (CLAUDE.md): the ship waits for the
+// droid to reach it and set SHIP_IN_TOW, then is towed back at a rate that
+// takes most of those seconds. Under the FUN rules the ship is in tow from
+// the first step (the droid is put on it, droid_update_rescue), the tow runs
+// FUN_RESCUE_RATE times as fast, and FUN_RESCUE_MAX after it began the ship is
+// set down over the road whatever the droid is doing - the timeout the chain
+// never had. WIPEOUT_FUN_RESCUE=0 is the 1995 rescue under FUN.
+#define FUN_RESCUE_RATE 6.0f
+#define FUN_RESCUE_MAX  2.5f
+
 void ship_player_update_rescue(ship_t *self) {
 
 	section_t *next = self->section->next;
+	bool quick = race_fun_rules() && autopilot_fun_rescue();
+	float rate = quick ? FUN_RESCUE_RATE : 1.0f;
+	if (quick) {
+		flags_add(self->flags, SHIP_IN_TOW);
+		self->update_timer -= system_tick();
+	}
 
-	if (flags_is(self->flags, SHIP_IN_TOW)) {
+	if (flags_is(self->flags, SHIP_IN_TOW) && quick) {
+		// Per second, not per call: the 1995 step below is a fixed share a
+		// call, which the fixed step runs four times a frame.
+		float k = 1.0f - expf(-rate * system_tick());
+		self->temp_target = vec3_add(self->temp_target, vec3_mulf(vec3_sub(next->center, self->temp_target), k));
+		self->velocity = vec3_sub(self->temp_target, self->position);
+		vec3_t target_dir = vec3_sub(next->center, self->section->center);
+		self->angular_velocity.y = wrap_angle(-atan2(target_dir.x, target_dir.z) - self->angle.y) * 0.015625 * 30 * rate;
+		self->angle.y = wrap_angle(self->angle.y + self->angular_velocity.y * system_tick());
+	}
+	else if (flags_is(self->flags, SHIP_IN_TOW)) {
 		self->temp_target = vec3_add(self->temp_target, vec3_mulf(vec3_sub(next->center, self->temp_target), 0.0078125)); // >> 7
 		self->velocity = vec3_sub(self->temp_target, self->position);
 		vec3_t target_dir = vec3_sub(next->center, self->section->center);
@@ -4481,7 +4756,7 @@ void ship_player_update_rescue(ship_t *self) {
 	self->angle.z -= self->angle.z * 0.03125 * 30 * system_tick(); // >> 5
 
 	self->velocity = vec3_sub(self->velocity, vec3_mulf(self->velocity, 0.0625 * 30 * system_tick()));
-	self->position = vec3_add(self->position, vec3_mulf(self->velocity, 0.03125 * 30 * system_tick()));
+	self->position = vec3_add(self->position, vec3_mulf(self->velocity, fminf(0.03125 * 30 * system_tick() * rate, 1.0f)));
 
 	// Keep the engine, scrape and shield loops following the ship. This was only
 	// called from the race update, so during a rescue they froze at whatever
@@ -4492,6 +4767,18 @@ void ship_player_update_rescue(ship_t *self) {
 
 	// Are we done being rescued?
 	float distance = ship_player_find_distance_from_track(self);
+	if (quick && self->update_timer < UPDATE_TIME_RESCUE - FUN_RESCUE_MAX && distance >= 300) {
+		// Out of time: set down between this section and the next, a float
+		// height over the road, facing along it.
+		self->position = vec3_mulf(vec3_add(self->section->center, next->center), 0.5f);
+		self->velocity = vec3(0, 0, 0);
+		vec3_t along = vec3_sub(next->center, self->section->center);
+		self->angle = vec3(0, -atan2(along.x, along.z), 0);
+		distance = 0;
+		if (autopilot_weapon_debug()) {
+			printf("rescue: FUN's timeout set the ship down at section %d\n", (int)(self->section - g.track.sections));
+		}
+	}
 	if (flags_is(self->flags, SHIP_IN_TOW) && distance < 300) {
 		autopilot_note_rescue_end();
 		self->update_func = ship_player_update_race;

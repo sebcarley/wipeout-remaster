@@ -31,6 +31,7 @@ typedef struct droid_t {
 // world is drawn; droid_draw changes nothing and may be called twice.
 void droid_animate(droid_t *droid);
 void droid_draw(droid_t *droid);
+void droid_draw_marshal(mat4_t *mat);
 
 void droid_load(void);
 void droid_init(droid_t *droid, ship_t *ship);

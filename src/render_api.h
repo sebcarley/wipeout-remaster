@@ -73,6 +73,12 @@
 	XV(set_cinematic,          (bool enabled), (enabled)) \
 	X (cinematic,              bool, (void), ()) \
 	X (draw_distance,          float, (void), ()) \
+	X (display_emissive,       float, (float level, float room), (level, room)) \
+	X (display_irradiance,     float, (float level), (level)) \
+	XV(set_exposure_interior,  (float roofed, float day_ev, float night_ev), (roofed, day_ev, night_ev)) \
+	XV(set_track_class,        (int cls), (cls)) \
+	XV(set_cartoon_road,       (const float *deck, const float *kerb_a, const float *kerb_b, float band), (deck, kerb_a, kerb_b, band)) \
+	XV(set_cartoon_arrows,     (const float *arrows, int count), (arrows, count)) \
 	X (ab_off_for,             bool, (const char *feature), (feature)) \
 	XV(set_world_geometry,     (const vec3_t *verts, int tri_count), (verts, tri_count)) \
 	XV(set_world_surfaces,     (const uint16_t *textures, const rgba_t *colors, const uint8_t *road, const vec2_t *uv, int tri_count), (textures, colors, road, uv, tri_count)) \
@@ -86,7 +92,9 @@
 	XV(set_spot_lights,        (const render_spot_light_t *lights, int count), (lights, count)) \
 	XV(set_terrain,            (const tris_t *tris, int count, const uint16_t *textures), (tris, count, textures)) \
 	XV(draw_terrain,           (void), ()) \
+	XV(set_world_cards,        (const tris_t *tris, int count, const uint16_t *textures), (tris, count, textures)) \
 	XV(set_terrain_prepass,    (bool on), (on)) \
+	XV(set_terrain_snow,       (bool on), (on)) \
 	XV(set_surface_hue,        (bool on), (on)) \
 	XV(set_baked_light,      (float k, float keep), (k, keep)) \
 	X (headlamps,              bool, (void), ()) \
@@ -104,6 +112,7 @@
 	XV(set_grass_detail,       (float strength), (strength)) \
 	XV(set_fields,             (float strength, float size_m, uint32_t seed, int ground_texture), (strength, size_m, seed, ground_texture)) \
 	XV(set_grade,              (const float *day, const float *night), (day, night)) \
+	XV(set_cartoon,            (const float *look, int count), (look, count)) \
 	XV(set_heat_sources,       (const render_heat_t *sources, int count), (sources, count)) \
 	XV(set_focus,              (float distance, float strength), (distance, strength)) \
 	XV(set_focus_keepouts,     (const float *rects, const float *feather, int count), (rects, feather, count)) \
@@ -172,6 +181,9 @@
 	XV(set_music_vibe,         (float pulse, float beat_phase, float energy, float flow), (pulse, beat_phase, energy, flow)) \
 	XV(set_vector_ship_colours, (const float *rgb, const float *glow, int count, int player), (rgb, glow, count, player)) \
 	X (vector_look,            bool, (void), ()) \
+	X (motion_anchors,         bool, (void), ()) \
+	XV(set_framegen,           (bool on), (on)) \
+	X (framegen,               bool, (void), ()) \
 	X (vector_palette,         const render_vector_palette_t *, (void), ()) \
 	XV(set_night_sky,          (float stars, float airglow, int moons, float follow), (stars, airglow, moons, follow)) \
 	XV(set_spot_gain,          (float gain), (gain)) \
@@ -200,6 +212,7 @@
 	X (time_of_day,            float, (void), ()) \
 	X (sun_preset,             int, (void), ()) \
 	X (sun_preset_name,        const char *, (void), ()) \
+	X (sun_direction,          bool, (float *xyz), (xyz)) \
 	XV(set_depth_write,        (bool enabled), (enabled)) \
 	XV(set_depth_test,         (bool enabled), (enabled)) \
 	XV(set_depth_offset,       (float offset), (offset)) \
@@ -216,6 +229,10 @@
 	X (texture_size,           vec2i_t, (uint16_t texture_index), (texture_index)) \
 	XV(texture_mark_cutout,    (uint16_t texture_index), (texture_index)) \
 	X (load_image,             bool, (const char *path, uint32_t width, uint32_t height, rgba_t *pixels), (path, width, height, pixels)) \
+	X (font_sheet,             bool, (const char *glyphs, int cols, int cell, float outline, rgba_t *pixels, float *advance), (glyphs, cols, cell, outline, pixels, advance)) \
+	XV(texture_mark_smooth,    (uint16_t texture_index), (texture_index)) \
+	X (fun_icons,              bool, (int style, int count, int cols, int cell, rgba_t *pixels), (style, count, cols, cell, pixels)) \
+	XV(set_sprite_sway,        (float lean, float stretch, bool hang), (lean, stretch, hang)) \
 	XV(texture_replace_pixels, (int16_t texture_index, rgba_t *pixels), (texture_index, pixels)) \
 	X (textures_len,           uint16_t, (void), ()) \
 	X (atlas_free,             int, (void), ()) \

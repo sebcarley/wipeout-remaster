@@ -19,6 +19,10 @@
 // PHYSIX, the fifth team (two pilots on green AG Systems hulls), is PARKED
 // (the author, 16 Oct): the field is the stock eight again. 1 races all ten. The
 // team, its pilots and its liveries stay in the tree.
+// THE SLIPSTREAM IS PARKED (the author, 30 Nov: "I can never get slipstreaming to
+// work"): no wake, jet wash or slingshot, no bar, no ASSISTS row, in every
+// race; the code stays. 0 brings it back.
+#define SLIPSTREAM_PARKED 1
 #define PHYSIX_RACES 0
 
 #if PHYSIX_RACES
@@ -99,7 +103,18 @@ typedef enum {
 	// NUM_GAME_ACTIONS for the same reason as the rest.
 	A_WEAPON_PREV,
 	A_WEAPON_NEXT,
+	// FUN's LOOK BACK (camera.c): B, or the pad's right stick pressed, held.
+	// Fixed, after NUM_GAME_ACTIONS for the same reason.
+	A_LOOK_BACK,
+	// F7: FRAME INTERPOLATION (FRAME_INTERP.md), on and off in play; not saved.
+	// Unbound while FRAMEGEN_PARKED.
+	A_FRAMEGEN,
 } action_t;
+
+// FRAME INTERPOLATION IS PARKED (1 Dec, the author: 23 fps with it on against 130+
+// off on the MSI - "a no from me"). F7 is unbound; WIPEOUT_FRAMEGEN=1 still
+// turns it on for the harness. Set 0 to bind F7 again.
+#define FRAMEGEN_PARKED 1
 
 
 typedef enum {
@@ -429,6 +444,15 @@ typedef struct {
 	// settled in race_init, and how many a championship's table lists.
 	int num_pilots;
 	int champ_pilots;
+	// FUN's NEMESIS (ship_ai.c): the rival that sits on the player's tail this
+	// race and saves its weapons for the player; -1 none. Chosen at the grid
+	// on the simulation stream; in g, so a rewind carries it.
+	int fun_nemesis;
+	// FUN's own clock (race.c): seconds of simulation since the grid, for the
+	// hazards - in g, so a rewind and a replay carry it.
+	float fun_clock;
+	float fun_hunt_t0;
+	int fun_mission;     // FUN's mission card being flown, 1-based; 0 none (race.c)   // HUNT: fun_clock at GO, -1 before it (race_hunt_left)
 	int laps;
 	float lap_times[MAX_PILOTS][MAX_LAPS];
 	pilot_points_t race_ranks[MAX_PILOTS];
@@ -751,6 +775,21 @@ typedef struct {
 	highscores_t highscores_vplus[PHANTOM_RECORD_TRACKS][NUM_HIGHSCORE_TABS];
 	int zone_best_vplus[PHANTOM_RECORD_TRACKS];
 	highscores_t highscores_long_vplus[PHANTOM_RECORD_TRACKS][2];
+	// Appended 2026-11-29, FUN (FUN_MODE.md): what RACE SETUP shows under
+	// the FUN rules. menu_fun_mode: 0 CARTOON RACE, 1 VECTRON RACE, 2 CARTOON
+	// BATTLE, 3 VECTRON BATTLE (its own field: menu_play_mode's four values
+	// mean something else). fun_class: FUN's own class row, kept apart so
+	// choosing FUN does not move the class raced elsewhere; VENOM (0) by
+	// default. fun_laps: 0 three, 1 two, 2 four, 3 five.
+	int menu_fun_mode;
+	int fun_class;
+	int fun_laps;
+	// Appended 2026-11-29, FUN session 11: FUN's own race and lap records, a
+	// table a circuit (race_track_id), apart from every other rule set's (D5).
+	highscores_t highscores_fun[PHANTOM_RECORD_TRACKS][NUM_HIGHSCORE_TABS];
+	// FUN's mission medals (session 13), a card each: 0 none, 1 bronze, 2
+	// silver, 3 gold. Appended.
+	uint8_t fun_medals[32];
 } save_t;
 
 int game_dynamic_res_fps(int index);

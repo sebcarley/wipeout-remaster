@@ -83,6 +83,10 @@ typedef enum {
 	RENDER_RECON_NATIVE = 0,
 	RENDER_RECON_TEMPORAL,
 	RENDER_RECON_SPATIAL,
+	// MetalFX's denoised upscaler (RT_DENOISE.md step 0): a temporal scaler with
+	// a denoiser in it, on the photoreal path only. Appended, so the others keep
+	// their numbers (WIPEOUT_RECON=3).
+	RENDER_RECON_DENOISED,
 	NUM_RENDER_RECON,
 } render_recon_t;
 
@@ -263,6 +267,33 @@ bool render_cinematic(void);
 // The section and prop culls ask this rather than the constant.
 float render_draw_distance(void);
 
+// The EMISSIVE strength to hand render_set_effect so that an unlit draw shows
+// on screen at `level` times its colour (display-linear, 1 is SDR white)
+// whatever the frame's exposure; in an HDR window it reaches `room` of the
+// headroom over SDR white as well (0 none, 1 all of it). FUN's sky show uses
+// it, so a balloon reads the same at noon and at night. 0 on the GL arm.
+float render_display_emissive(float level, float room);
+// The irradiance (the spots' units) that makes a WHITE lit surface show at
+// `level` of white at this frame's exposure: a toy headlamp is set by it.
+float render_display_irradiance(float level);
+// How much of the road ahead is under a roof (0-1, race.c), and how many stops
+// darker such a stretch is exposed by day and at night (the pack's
+// interior_darken): a lamp-lit interior is held darker than the open air.
+void render_set_exposure_interior(float roofed, float day_ev, float night_ev);
+
+// FUN's CARTOON ROAD (FUN_TRACK_SURFACE.md), Metal only, no-ops on GL.
+// render_set_cartoon_road: the deck's albedo (linear rgb; NULL is off - no
+// cartoon road this race), the kerb's two stripe colours, and the kerb band's
+// height above the road in world units. render_set_track_class is draw state
+// set round the track's draw: 0 not track, 1 the road's own faces, 2 the
+// faces beside it, whose vertex colours then carry the kerb's coordinates
+// (track.c). render_set_cartoon_arrows: up to 12 chevron sets painted on the
+// road, ten floats each - the centre on the road, the size; the direction
+// along the road; the direction toward the turn - set once a frame.
+void render_set_track_class(int cls);
+void render_set_cartoon_road(const float *deck, const float *kerb_a, const float *kerb_b, float band);
+void render_set_cartoon_arrows(const float *arrows, int count);
+
 // Whether the in-run cost A/B (WIPEOUT_AB=<feature> WIPEOUT_AB_FRAMES=n, Metal
 // only) has this feature switched OFF for the frame being drawn - for a
 // feature that lives in game code rather than the renderer (the forest).
@@ -323,7 +354,9 @@ void render_gi_probe_check(const vec3_t *points, int count, int spp);
 // EMISSIVE strength in the sun's units (0 is the 1995 look), 1 for LIT SMOKE -
 // sprites shaded by the sun, the GI volume and the light pulse rather than
 // drawn as their texel - and the soft-edge distance in world units over which
-// a sprite fades where it meets a surface. render_set_point_lights is the light
+// a sprite fades where it meets a surface (-1 a pad, -2 an emissive draw IN THE
+// AIR that takes the frame's aerial haze, -3 the same for an added draw: dimmed,
+// nothing added). render_set_point_lights is the light
 // pulse, set once a frame before the world is drawn: up to four, each with its
 // irradiance at one metre (color, in the sun's units) and its reach.
 typedef struct {
@@ -376,9 +409,17 @@ void render_set_spot_lights(const render_spot_light_t *lights, int count);
 // the rest).
 void render_set_terrain(const tris_t *tris, int count, const uint16_t *textures);
 void render_draw_terrain(void);
+// THE TREES CAST SHADOWS (LIGHT_POLISH.md step 2): each tree as crossed cards
+// in the world's ray structure, after the terrain, every card cut out by its
+// texture's alpha. Metal only.
+void render_set_world_cards(const tris_t *tris, int count, const uint16_t *textures);
 // Whether the terrain is drawn into the shadow prepass too - where it is a
 // valley floor under bridges (track_bake_valley_floor) and must take shadows.
 void render_set_terrain_prepass(bool on);
+// Whether the terrain's near-white vertex colours are SNOW, blended over its
+// ground material per pixel (the far peaks of a kind-1 terrain; not an arctic
+// one, whose whole ground is its snow material).
+void render_set_terrain_snow(bool on);
 // Whether a SURFACE material keeps the 1995 vertex colour's hue - Altima's
 // rock is a grey texture the 1995 art paints red-brown by vertex colour.
 void render_set_surface_hue(bool on);
@@ -447,6 +488,31 @@ void render_set_grass_detail(float strength);
 // The circuit's grade, by day and at night (content.c): gain rgb, contrast,
 // shadow tint rgb, saturation; NULL for none.
 void render_set_grade(const float *day, const float *night);
+// FUN's CARTOON looks (FUN_MODE.md 4.6), applied to the finished picture in
+// the tonemap, below SDR white, before the HUD; CINEMATIC frames only, never
+// under the vector look. `look` is RENDER_CARTOON_* floats (missing ones are
+// 0, and NULL or a count of 0 is no cartoon look at all):
+//   BANDS, MIX      the brightness stepped into that many bands, and how far
+//                   from the smooth picture toward the stepped one
+//   INK, INK_WIDTH  ink lines at the scene's silhouettes and creases, found
+//                   from the shadow prepass's G-buffer; their strength, and
+//                   their reach in output pixels
+//   PASTEL          the picture lifted toward white by this share
+//   NIGHT_GRADE     the day-for-night grade's strength, times this (1 as is)
+//   NIGHT_FILL      the moonlit ambient, times this (1 as is)
+//   DAY_FILL        the daylight ambient, times this (0 or 1 as is): shade
+//                   that is bright enough to see into. The exposure meter
+//                   does not read it, so the exposure does not take it back
+//   MIP             added to the scene's texture mip level (0 none): the
+//                   1995 textures and the materials a step or two softer, so
+//                   a surface is its colour before it is its detail
+//   RIM             a rim of light just inside a ship's silhouette (0 none),
+//                   from the G-buffer's hull flag
+// Metal.
+enum { RENDER_CARTOON_BANDS, RENDER_CARTOON_MIX, RENDER_CARTOON_INK, RENDER_CARTOON_INK_WIDTH, RENDER_CARTOON_PASTEL,
+	RENDER_CARTOON_NIGHT_GRADE, RENDER_CARTOON_NIGHT_FILL, RENDER_CARTOON_DAY_FILL, RENDER_CARTOON_MIP, RENDER_CARTOON_RIM,
+	RENDER_CARTOON_COUNT };
+void render_set_cartoon(const float *look, int count);
 // EXHAUST HEAT HAZE (CINEMATIC 6): the hot air behind each burning nozzle
 // this frame, world space - where it starts and ends, its radius at each end
 // and how hard the engine burns (0-1). Set once a frame before the world is
@@ -763,6 +829,16 @@ const render_vector_palette_t *render_vector_palette(void);
 // Whether THIS frame draws the vector look (the game's cosmetic switches ask
 // it: the vapour ropes, the night lights, the flames' colour).
 bool render_vector_look(void);
+// Whether effects carried by a moving thing (a ship's flames) should hand over
+// that thing's motion (render_set_prev_model_mat with last frame's pose times
+// the inverse of this frame's, then render_set_model_mat(identity)): true only
+// while frame interpolation runs (FRAME_INTERP.md), so no other frame moves.
+bool render_motion_anchors(void);
+// FRAME INTERPOLATION (FRAME_INTERP.md): MetalFX's frame interpolator makes a
+// frame between every two on photoreal race frames. F7 or WIPEOUT_FRAMEGEN.
+// A no-op on GL.
+void render_set_framegen(bool on);
+bool render_framegen(void);
 // 1 while the TRACK is drawn (race_draw), 0 for everything else: the palette
 // tells the road and its barriers from the scenery by it.
 void render_set_vector_class(int cls);
@@ -919,6 +995,11 @@ float render_time_of_day(void);
 void render_set_sun_preset(int preset);
 int render_sun_preset(void);
 const char *render_sun_preset_name(void);
+// The world direction TOWARD the sun (unit, Y-down: y is negative while it is
+// up), for anything that must stand in a true place against it (FUN's
+// rainbow). False - and nothing written - under the moon, off the photoreal
+// path and on GL.
+bool render_sun_direction(float *xyz);
 void render_set_depth_write(bool enabled);
 void render_set_depth_test(bool enabled);
 void render_set_depth_offset(float offset);
@@ -948,6 +1029,26 @@ void render_texture_mark_cutout(uint16_t texture_index);
 // width x height straight RGBA. False where it is missing or this renderer
 // cannot decode (GL).
 bool render_load_image(const char *path, uint32_t width, uint32_t height, rgba_t *pixels);
+// A sheet of glyphs from a real typeface, for FUN's CARTOON HUD (hud.c): cols
+// cells of `cell` pixels across and as many rows as the glyphs need, then the
+// same again to the right with each glyph `outline` pixels fatter. White,
+// coverage in alpha; `advance` takes each glyph's advance in cell pixels; '@'
+// is a filled disc. False where there is none (OpenGL).
+bool render_font_sheet(const char *glyphs, int cols, int cell, float outline, rgba_t *pixels, float *advance);
+// A texture the HUD pass reads through a filtered sampler however much it is
+// magnified (the atlas is otherwise magnified texel for texel). Metal.
+void render_texture_mark_smooth(uint16_t texture_index);
+// FUN's item icons: `count` vector pictograms on octagon tiles, `cols` across,
+// each in a `cell`-pixel square, into `pixels` (straight alpha). The first
+// eighteen are indexed by weapon type. style 1 SOLID, 2 NEON, 3 SEGMENT.
+// False where the renderer cannot (the GL arm).
+bool render_fun_icons(int style, int count, int cols, int cell, rgba_t *pixels);
+// FUN'S MOVING SCENERY: the sprites pushed from here on lean and stretch about
+// their foot - the top edge moved `lean` of the sprite's height along its own
+// width, the height times `stretch` - or about their head if `hang` (a sprite
+// that hangs from its point). (0, 1, false) is a plain sprite, and what every
+// caller must put back. Geometry only: no state flush. Metal arm.
+void render_set_sprite_sway(float lean, float stretch, bool hang);
 void render_texture_replace_pixels(int16_t texture_index, rgba_t *pixels);
 uint16_t render_textures_len(void);
 void render_textures_reset(uint16_t len);

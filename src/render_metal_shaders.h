@@ -133,8 +133,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		float4 feed_mono;    /* the vector racecam's one colour, w 1 under the look */
 		float4 feed_rect2;   /* a monitor wall's second texture, texels (z 0 none) */
 		float4 feed_tint;    /* a monitor wall's colour, w its strength */
+		float4 toon;         /* FUN's CARTOON road: x the track class (0 none,
+		                        1 the road's faces, 2 the faces beside it, their
+		                        vertex colours the kerb's coordinates) */
 	};
-	static_assert(sizeof(uniforms) == 736, "uniforms must match metal_uniforms_t");
+	static_assert(sizeof(uniforms) == 752, "uniforms must match metal_uniforms_t");
 
 	/* The explosion's LIGHT PULSE: up to four point lights, set per frame by
 	   the game (render_set_point_lights). pos.w the reach in world units,
@@ -641,7 +644,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   road-grime colour. 18 the CROWD texture's atlas rectangle (texels;
 	   zero where none). */
 	struct material_params {
-		float4 p[173];   /* 172 xyz the player's eye (w 1 set), for RAINBOW+'s road-edge ring; 160-171 RAINBOW++'s tunnel pulses; 159 RAINBOW++ stage 5 (x the breakdown, y the seconds since the drop, z the drop ring); 158 RAINBOW++ stages 2-3 (x the neon tube, y the blacklight, z the ladder, w the tunnel rings); 133 RAINBOW++ (x on, y team neon, z underglow, w its reach), 134-145 each ship's neon (w 1 the player), 146-157 each ship's glow point on the road (w its strength); */   /* 100 x the rain on the puddles; */   /* 99 RAINBOW+: x the beat's phase, y the pulse, z the loudness, w how much; */   /* 92-97 the vector palette faded FROM, 98 x the fade, y and z the rainbow roles to and from; */   /* 91 x: 1 keeps lit sprites out of the air's shadow; 75-90 each ship's box for the frost's edge volume; 26 the frost (x the thaw's reach, 0 none; y the crystals' feather), 27-74 each
+		float4 p[212];   /* 173-211 FUN's CARTOON road (173 the deck, w on; 174 kerb A, w the band's height; 175 kerb B, w the arrows; 176-211 twelve arrows of three rows); 172 xyz the player's eye (w 1 set), for RAINBOW+'s road-edge ring; 160-171 RAINBOW++'s tunnel pulses; 159 RAINBOW++ stage 5 (x the breakdown, y the seconds since the drop, z the drop ring); 158 RAINBOW++ stages 2-3 (x the neon tube, y the blacklight, z the ladder, w the tunnel rings); 133 RAINBOW++ (x on, y team neon, z underglow, w its reach), 134-145 each ship's neon (w 1 the player), 146-157 each ship's glow point on the road (w its strength); */   /* 100 x the rain on the puddles; */   /* 99 RAINBOW+: x the beat's phase, y the pulse, z the loudness, w how much; */   /* 92-97 the vector palette faded FROM, 98 x the fade, y and z the rainbow roles to and from; */   /* 91 x: 1 keeps lit sprites out of the air's shadow; 75-90 each ship's box for the frost's edge volume; 26 the frost (x the thaw's reach, 0 none; y the crystals' feather), 27-74 each
 		   ship's nozzles for it, two rows a nozzle, three a ship; 25 the far field (CINEMATIC_FPS.md B2): x where the
 		                   cheap shading begins, y where it is whole, in units;
 		                   zero off. 19-24 the vector look's palette: floor, barrier,
@@ -693,7 +696,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	/* A field's crop, as a multiplier on the meadow's albedo, with the bare
 	   margin along its edge (game_shade's FIELDS). */
 	static inline float3 field_crop(float2 wxz, constant material_params &mp) {
-		float2 fc = field_cell(wxz, mp.p[16].y, as_type<uint>(mp.p[16].z));
+		float2 fc = field_cell(wxz, mp.p[MP_FIELDS].y, as_type<uint>(mp.p[MP_FIELDS].z));
 		uint fh = as_type<uint>(fc.y);
 		float pick = float((fh >> 8) & 0xffu) / 255.0;
 		float3 crop = pick < 0.40 ? float3(1.0)
@@ -714,7 +717,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   the volume was baked for the last sun, and is rebaked when the scrub
 	   stops. 0 is 1. */
 	static inline float gi_light_k(constant material_params &mp) {
-		return mp.p[15].w > 0.0 ? mp.p[15].w : 1.0;
+		return mp.p[MP_HULL_COAT].w > 0.0 ? mp.p[MP_HULL_COAT].w : 1.0;
 	}
 	static inline float4 mat_params(constant material_params &mp, int mat) {
 		return mat <= 4 ? mp.p[mat - 1] : mp.p[mat + 5];
@@ -803,7 +806,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   back (781, 4,642) - the normal map's relief turned against a 7-degree
 	   sun is where it came from. Both rock materials are isotropic, so offsets
 	   already break the lattice.
-	   A tile whose sharpened weight is under the skip threshold (mp.p[8].y)
+	   A tile whose sharpened weight is under the skip threshold (mp.p[MP_HEX].y)
 	   is not fetched at all, so most pixels take one sample. */
 	struct hex_tiles {
 		float2 st[3];
@@ -1014,6 +1017,14 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		}
 		float3 up = pl.sup[i].xyz;
 		if (dot(up, up) < 0.5) {
+			/* A TOY LAMP (sup.w -1; FUN's CARTOON look, particle.c): a round
+			   pool in TWO FLAT STEPS - a dim outer ring and a bright core -
+			   each edge a narrow ramp so it is antialiased, not stepped. */
+			if (pl.sup[i].w < -0.5) {
+				float mid = mix(pl.sdir[i].w, pl.scol[i].w, 0.55);
+				float e = 0.004;
+				return 0.45 * smoothstep(pl.sdir[i].w, pl.sdir[i].w + e, c) + 0.55 * smoothstep(mid, mid + e, c);
+			}
 			return smoothstep(pl.sdir[i].w, pl.scol[i].w, c);
 		}
 		float3 rt = cross(pl.sdir[i].xyz, up);
@@ -1060,6 +1071,18 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   printed hard-edged wedges of the nose's shadow over the pool that moved
 	   with every pitch and roll (the author, 9 Oct). At four metres the author still saw a
 	   trace of it in play; six, at his asking. */
+	/* The spots that can light the air at a pixel (spot_tiles' g). The
+	   tiles are 16 G-buffer pixels; a 1x1 texture is the "every spot" stand-in
+	   of a frame with no masks, whose g says so too. */
+	static inline uint spot_air_mask(texture2d<uint> spot_tiles, texture2d<float> gbuf, float2 pos, float2 screen, float count) {
+		if (count < 0.5) {
+			return 0u;
+		}
+		uint2 tsz = uint2(spot_tiles.get_width(), spot_tiles.get_height());
+		uint2 gp = uint2(pos / screen * float2(gbuf.get_width(), gbuf.get_height()));
+		return spot_tiles.read(min(gp / 16u, tsz - 1u)).g;
+	}
+
 	static inline float3 spot_light_e(constant point_lights &pl, float3 wpos, float3 nw,
 	                                  instance_acceleration_structure world, float shadow_on, uint mask,
 	                                  float owner) {
@@ -1099,12 +1122,38 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			   metre (8b.2's clipping gate, 1.8% of a frame); beyond 38 m it
 			   is under 1% dimmer. */
 			float k = ndl * cone * win * win * 19600.0 / (r2 + 176400.0);
+			/* A toy lamp's pool is FLAT: no fall with distance, only the
+			   steps and a soft end at its reach - and no ndl, so a bank in
+			   it is as bright as the road, as a cartoon paints it. */
+			if (pl.sup[i].w < -0.5 && dot(pl.sup[i].xyz, pl.sup[i].xyz) < 0.5) {
+				k = (dot(nw, nw) > 0.5 ? step(0.0, dot(nw, l)) : 1.0) * cone * (1.0 - smoothstep(0.72, 1.0, sqrt(x)));
+			}
 			if (i < ns && k > 1e-6) {
+				/* ONE SHADOW A PAIR (LIGHT_POLISH.md step 4, 1 Dec; the author: "ships
+				   on Karbonis look to have three shadows"). A ship close behind
+				   threw the player's shadow forward TWICE, once from each of its
+				   lamps 2.8 m apart - two hard wedges, and the moon's a third.
+				   Where the ship's other lamp casts too (the same owner among
+				   the shadowed spots), the ray aims at the point between them,
+				   so a pair throws one shadow; the light itself is unchanged.
+				   pl.cinfo.z 0 is the old two. */
+				float3 tgt = pl.spos[i].xyz;
+				float ow = pl.sown[i >> 2][i & 3];
+				if (pl.cinfo.z > 0.5 && ow > 0.5) {
+					for (int j = 0; j < ns; j++) {
+						if (j != i && abs(pl.sown[j >> 2][j & 3] - ow) < 0.5) {
+							tgt = 0.5 * (tgt + pl.spos[j].xyz);
+							break;
+						}
+					}
+				}
+				float3 ds = tgt - wpos;
+				float dl = length(ds);
 				ray sr;
 				sr.origin = wpos + (dot(nw, nw) > 0.5 ? nw * 4.0 : float3(0.0));
-				sr.direction = l;
+				sr.direction = ds / max(dl, 1e-3);
 				sr.min_distance = 1.0;
-				sr.max_distance = max(sqrt(r2) - 840.0, 1.0);
+				sr.max_distance = max(dl - 840.0, 1.0);
 				intersector<instancing> isect;
 				isect.assume_geometry_type(geometry_type::triangle);
 				isect.accept_any_intersection(true);
@@ -1643,17 +1692,17 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		/* THE CROWD (CINEMATIC; crowd_texel): the stands' painting of heads,
 		   found by its atlas rectangle. */
 		float3 crowd_flash = float3(0.0);
-		if (u.feed_fx.z > 0.0 && mp.p[18].z > 0.0 && u.grade.x > 0.5 && u.light.x > 0.0 && u.material.w > 0.5) {
+		if (u.feed_fx.z > 0.0 && mp.p[MP_CROWD].z > 0.0 && u.grade.x > 0.5 && u.light.x > 0.0 && u.material.w > 0.5) {
 			float2 cg1 = dfdx(in.uv), cg2 = dfdy(in.uv);
-			float2 lt = in.uv * ATLAS_PX - mp.p[18].xy;
-			if (lt.x >= 0.0 && lt.y >= 0.0 && lt.x < mp.p[18].z && lt.y < mp.p[18].w) {
+			float2 lt = in.uv * ATLAS_PX - mp.p[MP_CROWD].xy;
+			if (lt.x >= 0.0 && lt.y >= 0.0 && lt.x < mp.p[MP_CROWD].z && lt.y < mp.p[MP_CROWD].w) {
 				float3 wp = u.camera_pos.xyz - in.view;
 				float excite = 0.0;
 				int cn = min(int(pl.cinfo.x), 8);
 				for (int i = 0; i < cn; i++) {
 					excite += smoothstep(90.0 * 140.0, 25.0 * 140.0, length(pl.ccen[i].xyz - wp));
 				}
-				tex_color = crowd_texel(atlas, samp, in.uv, cg1, cg2, mp.p[18], wp, a.night.z + u.feed_fx.w, a.night.x > 0.5,
+				tex_color = crowd_texel(atlas, samp, in.uv, cg1, cg2, mp.p[MP_CROWD], wp, a.night.z + u.feed_fx.w, a.night.x > 0.5,
 				                        excite, u.feed_fx.z, exp2(u.debug.y), tex_color, crowd_flash);
 			}
 		}
@@ -1764,7 +1813,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   so one lookup with no direction gives it (12 Oct: half the GI
 				   cost of every tree, flake and puff). material_params row 12's
 				   y (WIPEOUT_AB=spritegi) is the old two-lookup average. */
-				if (mp.p[12].y > 0.5) {
+				if (mp.p[MP_FROST].y > 0.5) {
 					float3 ea = gi_scene(gi_v0, gi_v1, gi_v2, gi_v3, gi_vis, gd0, gd1, gd2, gd3, gd_vis, gb, lut_samp,
 					                     wpos, u.gi0.xyz, u.gi1.xyz, Vp, Va, u.debug.w, va, pa);
 					float3 eb = gi_scene(gi_v0, gi_v1, gi_v2, gi_v3, gi_vis, gd0, gd1, gd2, gd3, gd_vis, gb, lut_samp,
@@ -1791,11 +1840,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			float alpha = color.a;
 			if (sprite_cut) {
 				color.rgb /= max(tex_color.a, 1.0 / 255.0);
-				alpha = lod_fading ? 1.0 : in.color.a;
+				alpha = (lod_fading || (u.toon.x > 0.5 && in.color.a > 0.985)) ? 1.0 : in.color.a;
 			}
 			float3 albedo = srgb_to_linear(saturate(color.rgb));
 			float3 lit = (sun_e * (vis * sun_k) + amb * u.light.w + point_light_e(pl, wpos, float3(0.0))
-			              + spot_light_e(pl, wpos, float3(0.0), world, u.shadow.x, 0xffffffffu, 0.0)) / 3.14159265;
+			              + spot_light_e(pl, wpos, float3(0.0), world, u.shadow.x, spot_air_mask(spot_tiles, gbuf, in.position.xy, u.screen.zw, pl.info.y), 0.0)) / 3.14159265;
 			float3 result = albedo * lit * u.light.x;
 			/* A LAMP DRAWN AS A SPRITE - Altima's cyan globes (content.c). Its
 			   core emits by the same mask and strength as a lamp texture on a
@@ -1805,7 +1854,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				if (lmv >= 128 && u.grade.w > 0.5) {
 					float3 c = srgb_to_linear(tex_color.rgb);
 					float cl = dot(c, float3(0.2126, 0.7152, 0.0722));
-					float4 lp = mp.p[4 + (lmv - 128)];
+					float4 lp = mp.p[MP_LAMP + (lmv - 128)];
 					/* At night a globe gives back most of the exposure's move
 					   (13 Nov): Altima's cave is exposed for its
 					   dim globes, and the row of them down the cave was one
@@ -1824,7 +1873,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   off: gold trees on a grey hillside (Karbonis, morning). The
 				   channel was traced to the surface behind the tree, the
 				   nearest thing to the tree's own ray. */
-				if (u.air.x > 0.5 && mp.p[91].x < 0.5) {
+				if (u.air.x > 0.5 && mp.p[MP_MISC].x < 0.5) {
 					float avis = shadow_lut.sample(lut_samp, in.position.xy / u.screen.zw).b;
 					float3 sun_air = aerial_read(aerial_lut, lut_samp, sky_view_uv(a, ad), sqrt(saturate(d * u.grade.y)), true).rgb;
 					ap.rgb = max(ap.rgb - sun_air * ((1.0 - avis) * u.air.z), float3(0.0));
@@ -1849,8 +1898,8 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			   flakes): a few pixels wide, so its own sun ray and the headlamps'
 			   shadow rays buy nothing a player could see - and there are
 			   thousands. Lit as smoke, unshadowed. */
-			bool small_particle = u.effect.x < 0.0 || (mp.p[17].z > 0.5 && mp.p[17].z < 1.5);
-			bool no_spots = mp.p[17].z > 1.5;
+			bool small_particle = u.effect.x < 0.0 || (mp.p[MP_GROUND].z > 0.5 && mp.p[MP_GROUND].z < 1.5);
+			bool no_spots = mp.p[MP_GROUND].z > 1.5;
 			/* LIT PER PUFF (18 Nov, CINEMATIC_FPS_2.md C): the half-size smoke
 			   pass's vertex function (game_smoke_vs) has already worked out the
 			   light at each corner of the puff - the sun through its own ray,
@@ -1863,11 +1912,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   far finer than a puff, and lit at the corners a puff with
 				   one corner in a beam glowed all over (the first night
 				   capture). By day there are none and the loop is empty. */
-				if (mp.p[17].z < 1.5 && pl.info.y > 0.5) {
-					bool small_v = u.effect.x < 0.0 || mp.p[17].z > 0.5;
+				if (mp.p[MP_GROUND].z < 1.5 && pl.info.y > 0.5) {
+					bool small_v = u.effect.x < 0.0 || mp.p[MP_GROUND].z > 0.5;
 					float3 wpos_v = u.camera_pos.xyz - in.view;
-					float3 spot_v = alb_v * spot_light_e(pl, wpos_v, float3(0.0), world, small_v ? 0.0 : u.shadow.x, 0xffffffffu, 0.0) / 3.14159265;
-					float cap_v = pl.info.w * mp.p[91].z;
+					float3 spot_v = alb_v * spot_light_e(pl, wpos_v, float3(0.0), world, small_v ? 0.0 : u.shadow.x, spot_air_mask(spot_tiles, gbuf, in.position.xy, u.screen.zw, pl.info.y), 0.0) / 3.14159265;
+					float cap_v = pl.info.w * mp.p[MP_MISC].z;
 					float sm_v = max(spot_v.r, max(spot_v.g, spot_v.b));
 					if (cap_v > 0.0 && u.effect.y < 1.5 && sm_v > 0.5 * cap_v) {
 						float over_v = (sm_v - 0.5 * cap_v) / (0.5 * cap_v);
@@ -1913,7 +1962,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   so one lookup with no direction gives it (12 Oct: half the GI
 				   cost of every tree, flake and puff). material_params row 12's
 				   y (WIPEOUT_AB=spritegi) is the old two-lookup average. */
-				if (mp.p[12].y > 0.5) {
+				if (mp.p[MP_FROST].y > 0.5) {
 					float3 ea = gi_scene(gi_v0, gi_v1, gi_v2, gi_v3, gi_vis, gd0, gd1, gd2, gd3, gd_vis, gb, lut_samp,
 					                     wpos, u.gi0.xyz, u.gi1.xyz, Vp, Va, u.debug.w, va, pa);
 					float3 eb = gi_scene(gi_v0, gi_v1, gi_v2, gi_v3, gi_vis, gd0, gd1, gd2, gd3, gd_vis, gb, lut_samp,
@@ -1934,7 +1983,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			float3 lit = (sun_e * (vis * ph) + amb * u.light.w + point_light_e(pl, wpos, float3(0.0))) / 3.14159265;
 			float3 result = albedo * lit * u.light.x;
 			if (!no_spots) {
-				float3 spot_r = albedo * spot_light_e(pl, wpos, float3(0.0), world, small_particle ? 0.0 : u.shadow.x, 0xffffffffu, 0.0) / 3.14159265;
+				float3 spot_r = albedo * spot_light_e(pl, wpos, float3(0.0), world, small_particle ? 0.0 : u.shadow.x, spot_air_mask(spot_tiles, gbuf, in.position.xy, u.screen.zw, pl.info.y), 0.0) / 3.14159265;
 				/* WHITE RAIN IN THE HEADLAMPS (10 Nov; the author: "reduce the spray
 				   white wash, but don't completely remove it"). A puff a metre
 				   or two from a lamp is lit many times past white, so no
@@ -1943,7 +1992,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   held below white instead, rolling off from half the cap, so
 				   the spray stays a bright veil. Smoke only (effect.y 1); the
 				   cap is a share of the glare limit, which is at the exposure. */
-				float cap = pl.info.w * mp.p[91].z;
+				float cap = pl.info.w * mp.p[MP_MISC].z;
 				float sm = max(spot_r.r, max(spot_r.g, spot_r.b));
 				if (cap > 0.0 && u.effect.y < 1.5 && sm > 0.5 * cap) {
 					float over = (sm - 0.5 * cap) / (0.5 * cap);
@@ -2020,7 +2069,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					discard_fragment();
 				}
 				color.rgb /= max(tex_color.a, 1.0 / 255.0);
-				color.a = lod_fading ? 1.0 : in.color.a;
+				color.a = (lod_fading || (u.toon.x > 0.5 && in.color.a > 0.985)) ? 1.0 : in.color.a;
 			}
 			mapv = mapv & ~64;
 
@@ -2056,6 +2105,13 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			float bl = dot(baked, float3(0.2126, 0.7152, 0.0722));
 			float3 tint = bl > 0.002 ? clamp(baked / bl, 0.0, 4.0) : float3(1.0);
 			float occ = mix(1.0, saturate(bl), u.light.y);
+			/* FUN's CARTOON KERBS (u.toon.x 2): these faces' vertex colours are
+			   the kerb's coordinates (track.c), not baked shading. */
+			bool toon_kerb = u.toon.x > 1.5 && mp.p[MP_TOON_DECK].w > 0.5 && in.color.a > 0.994 && in.color.a < 0.999;
+			if (toon_kerb) {
+				tint = float3(1.0);
+				occ = 1.0;
+			}
 
 			/* The sun, through the air between it and the ground. The same
 			   table the sky samples, so a low sun reddens the light on the
@@ -2147,12 +2203,12 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			int mat = (u.material.w > 0.5 || u.grade.w > 0.5) ? mapv : 0;
 			/* A face the 1995 art floods with one strong colour keeps its own
 			   painting (9 Nov, Gare's red tunnels): a material carries its own
-			   colour and threw the red away. mp.p[25].w the saturation from
+			   colour and threw the red away. mp.p[MP_FAR].w the saturation from
 			   which it applies, 0 for a pack that does not ask. */
-			if (mp.p[25].w > 0.0 && u.air.w < 0.5) {
+			if (mp.p[MP_FAR].w > 0.0 && u.air.w < 0.5) {
 				float3 vc = in.color.rgb;
 				float vmx = max(vc.r, max(vc.g, vc.b));
-				if (vmx > 1e-3 && (vmx - min(vc.r, min(vc.g, vc.b))) / vmx > mp.p[25].w) {
+				if (vmx > 1e-3 && (vmx - min(vc.r, min(vc.g, vc.b))) / vmx > mp.p[MP_FAR].w) {
 					mat = 0;
 				}
 			}
@@ -2189,13 +2245,13 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			if (mat >= 56 && mat < 64) {
 				/* 59 is WATER (a pack's water_texture) and 60 CARVED (a pack's
 				   finishes), which do not follow the hulls' switch. */
-				hull = (mp.p[9].w > 0.5 || mat >= 59) ? mat - 55 : 0;
+				hull = (mp.p[MP_HULL].w > 0.5 || mat >= 59) ? mat - 55 : 0;
 				hull = chrome ? 2 : hull;
 				mat = 0;
 			}
 			/* A hull's untextured polygons - flat-coloured trim, a wing tip -
 			   have no texture to key, so a hull draw paints them. */
-			if (hull == 0 && mat == 0 && u.air.w > 0.5 && mp.p[9].w > 0.5) {
+			if (hull == 0 && mat == 0 && u.air.w > 0.5 && mp.p[MP_HULL].w > 0.5) {
 				hull = 1;
 			}
 			/* THE LEAN LIBRARY (CINEMATIC_FPS_2.md D): LEAN_SHADE is a constant
@@ -2209,7 +2265,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				hull = 0;
 				chrome = false;
 			}
-			if (hull > 0 && mp.p[9].w > 1.5) {
+			if (hull > 0 && mp.p[MP_HULL].w > 1.5) {
 				float3 hc[5] = { float3(0.9, 0.5, 0.1), float3(0.5, 0.5, 0.6), float3(0.2, 0.7, 1.0), float3(0.0, 1.0, 0.6), float3(1.0, 0.2, 0.8) };
 				return float4(hc[hull - 1] * (0.4 + 0.6 * saturate(dot(Na, L))), 1.0);
 			}
@@ -2227,13 +2283,13 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			     no finer than the 64-texel art (the frost lesson).
 			   - GRIME: exhaust soot toward the tail, streaked along the
 			     flow; road dust on the underside and the low flanks, in the
-			     circuit's own colour (mp.p[14]); dirt kills the coat's gloss.
-			   mp.p[13] is all zero unless CINEMATIC, so the remaster's hulls
+			     circuit's own colour (mp.p[MP_GRIME]); dirt kills the coat's gloss.
+			   mp.p[MP_HULL_DETAIL] is all zero unless CINEMATIC, so the remaster's hulls
 			   are exactly as they were. Hull draws only (u.air.w). */
 			float hull_grime = 0.0;
 			float hull_groove = 0.0;
 			float hull_rough_k = 1.0;
-			float4 hdp = mp.p[13];
+			float4 hdp = mp.p[MP_HULL_DETAIL];
 			if (hull >= 1 && hull <= 3 && !chrome && u.air.w > 0.5 && hdp.x + hdp.y + hdp.z > 0.0) {
 				float3 wp = u.camera_pos.xyz - in.view;
 				float3 m0 = u.model[0].xyz, m1 = u.model[1].xyz, m2 = u.model[2].xyz;
@@ -2300,7 +2356,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				float dust = max(under, low) * mix(0.5, 1.0, n1) * mix(0.6, 1.0, n2s);
 				float gsum = soot + dust * 0.8;
 				hull_grime = hdp.y * saturate(gsum) * 0.9;
-				float3 gcol = (soot * float3(0.02, 0.018, 0.016) + dust * 0.8 * mp.p[14].rgb) / max(gsum, 1e-4);
+				float3 gcol = (soot * float3(0.02, 0.018, 0.016) + dust * 0.8 * mp.p[MP_GRIME].rgb) / max(gsum, 1e-4);
 				albedo = mix(albedo, gcol, hull_grime * 0.8);
 				/* WIPEOUT_LIGHT_DEBUG=17: the hull detail alone - red the grime,
 				   green the seams, blue the coat's roughness factor. */
@@ -2309,6 +2365,10 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				}
 			}
 			int emitter = (mat >= 128 && u.grade.w > 0.5) ? mat - 128 : -1;
+			/* FUN's CARTOON ROAD: set by the road binding below, -1 if none. */
+			float toon_cov = -1.0;
+			float3 toon_paint = float3(0.0);
+			float toon_grain = 1.0;
 			if (mat >= 128 || u.material.w < 0.5) {
 				mat = 0;
 			}
@@ -2324,7 +2384,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			bool lamp_surface = false;
 			bool lamp_smooth = false;
 			if (emitter >= 0 && u.material.w > 0.5) {
-				float4 lp = mp.p[4 + emitter];
+				float4 lp = mp.p[MP_LAMP + emitter];
 				bool lamp_floor = N.y < -0.5;
 				int lm = int((lamp_floor ? lp.z : lp.y) + 0.5);
 				if (lm > 0) {
@@ -2340,12 +2400,12 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				}
 			}
 			/* THE FAR FIELD SHADED CHEAP (CINEMATIC_FPS.md B2, 24 Oct): past
-			   mp.p[25].x, whole by mp.p[25].y, a surface drops its material
+			   mp.p[MP_FAR].x, whole by mp.p[MP_FAR].y, a surface drops its material
 			   (the 1995 texel as the surface, as before the packs), the
 			   irradiance volume (the sky table times the baked occlusion, as
 			   before the volume - blended in over the band) and the spot loop
 			   (no lamp reaches that far). Never on the reference's ambient. */
-			float far_t = mp.p[25].x > 0.0 ? smoothstep(mp.p[25].x, mp.p[25].y, length(in.view)) : 0.0;
+			float far_t = mp.p[MP_FAR].x > 0.0 ? smoothstep(mp.p[MP_FAR].x, mp.p[MP_FAR].y, length(in.view)) : 0.0;
 			if (mat > 0 && far_t < 0.999) {
 				float layer = float(mat - 1);
 				float4 params = mat_params(mp, mat);
@@ -2362,9 +2422,9 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				float3 mat_rgb;
 				float3 arm;
 				float3 Nb;
-				/* Hex tiles on SURFACE materials only (mp.p[8].x): a road's
+				/* Hex tiles on SURFACE materials only (mp.p[MP_HEX].x): a road's
 				   repeat is 14.6 m under paint, and nobody has seen it. */
-				float4 hexp = mp.p[8];
+				float4 hexp = mp.p[MP_HEX];
 				int hex_mode = int(hexp.x + 0.5);
 				/* (A cheap far path - the dominant plane alone past 400 m,
 				   no normal map or hex - was measured on 12 Oct: about
@@ -2449,15 +2509,26 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					   purple between them stays tarmac. */
 					float coverage = saturate((ml - paint_from) * 2.5) * u.material.z;
 					albedo = mix(mat_rgb, marking, coverage);
-					/* A circuit whose road tile IS its look (mp.p[91].y; the author, 9
+					/* A circuit whose road tile IS its look (mp.p[MP_MISC].y; the author, 9
 					   Nov: WipEout 3's roads "a plain asphalt surface") keeps
 					   that much of the painted tile and its vertex colour, with
 					   the asphalt lending only its grain. */
-					if (mp.p[91].y > 0.0) {
+					if (mp.p[MP_MISC].y > 0.0) {
 						float detail = params.w > 0.0 ? clamp(dot(mat_rgb, float3(0.2126, 0.7152, 0.0722)) / params.w, 0.4, 1.8) : 1.0;
-						albedo = mix(albedo, marking * tint * detail, mp.p[91].y);
+						albedo = mix(albedo, marking * tint * detail, mp.p[MP_MISC].y);
 					}
 					road_px = true;
+					/* FUN's CARTOON ROAD: the marking's coverage and paint,
+					   for the deck after the material block (toon_cov). */
+					if (u.toon.x > 0.5) {
+						float detail_t = params.w > 0.0 ? clamp(dot(mat_rgb, float3(0.2126, 0.7152, 0.0722)) / params.w, 0.88, 1.12) : 1.0;
+						/* Only real paint: the photoreal coverage ramp's upper half (a
+						   threshold just over the tile's own base counted half of
+						   Altima's road as marking and turned the deck white). */
+						toon_cov = smoothstep(paint_from + 0.15, paint_from + 0.26, ml);
+						toon_paint = marking;
+						toon_grain = detail_t;
+					}
 				}
 				else if (lamp_surface) {
 					/* A lamp wall keeps none of the painting's colour - it is
@@ -2532,11 +2603,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					/* And on the 1995 ground in the same material (w), whose
 					   vertex colours are 1995's own painting - straw as often
 					   as green: there, level is the whole test. */
-					int fm = int(mp.p[16].w) % 1000;
+					int fm = int(mp.p[MP_FIELDS].w) % 1000;
 					bool fterrain = (int(u.fade.w) & 16) != 0;
 					/* Not past 2.5 km (the author: "no need for fields in the very
 					   far distance"): a field there is a few pixels. */
-					if ((fterrain || (fm > 0 && mat == fm)) && mp.p[16].x > 0.0 && dot(in.view, in.view) < 2500.0 * 140.0 * 2500.0 * 140.0) {
+					if ((fterrain || (fm > 0 && mat == fm)) && mp.p[MP_FIELDS].x > 0.0 && dot(in.view, in.view) < 2500.0 * 140.0 * 2500.0 * 140.0) {
 						float3 vc = in.color.rgb;
 						float vl = dot(vc, float3(0.2126, 0.7152, 0.0722));
 						float green = vc.g - max(vc.r, vc.b);
@@ -2545,7 +2616,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 						float meadow = (fterrain ? smoothstep(0.36, 0.45, vl) * smoothstep(0.03, 0.09, green) : 1.0) * level;
 						if (meadow > 0.0) {
 							float2 wxz = (u.camera_pos.xyz - in.view).xz;
-							float2 fc = field_cell(wxz, mp.p[16].y, as_type<uint>(mp.p[16].z));
+							float2 fc = field_cell(wxz, mp.p[MP_FIELDS].y, as_type<uint>(mp.p[MP_FIELDS].z));
 							uint fh = as_type<uint>(fc.y);
 							float pick = float((fh >> 8) & 0xffu) / 255.0;
 							float3 crop = pick < 0.40 ? float3(1.0)
@@ -2559,10 +2630,10 @@ static const char *const MSL_BODY = MSL_SOURCE(
 								crop *= 1.0 + 0.07 * smoothstep(-0.2, 0.2, stripe) - 0.035;
 							}
 							crop = mix(crop, float3(0.78, 0.66, 0.54), (1.0 - smoothstep(1.2 * 140.0, 2.8 * 140.0, fc.x)) * 0.8);
-							albedo *= mix(float3(1.0), crop, meadow * mp.p[16].x);
+							albedo *= mix(float3(1.0), crop, meadow * mp.p[MP_FIELDS].x);
 							/* WIPEOUT_FIELD_DEBUG: each field a loud colour where
 							   the meadow test passes, its edge black. */
-							if (mp.p[16].w >= 1000.0) {
+							if (mp.p[MP_FIELDS].w >= 1000.0) {
 								float3 dc = float3(float(fh & 255u), float((fh >> 8) & 255u), float((fh >> 16) & 255u)) / 255.0;
 								dc *= smoothstep(1.0 * 140.0, 2.0 * 140.0, fc.x);
 								albedo = mix(albedo, dc, meadow);
@@ -2579,20 +2650,34 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   the smoothed normal, which is continuous across the mesh:
 				   the line follows the hill's contours. The grass under its
 				   fields. */
-				if ((int(u.fade.w) & 16) != 0 && mp.p[17].x > 0.5
-				    && (mat == int(mp.p[17].x) || mat == int(mp.p[17].y))) {
+				if ((int(u.fade.w) & 16) != 0 && mp.p[MP_GROUND].x > 0.5
+				    && (mat == int(mp.p[MP_GROUND].x) || mat == int(mp.p[MP_GROUND].y))) {
 					float rw = 1.0 - smoothstep(0.60, 0.78, -N.y);
-					int rmat = int(mp.p[17].x), gmat = int(mp.p[17].y);
+					int rmat = int(mp.p[MP_GROUND].x), gmat = int(mp.p[MP_GROUND].y);
 					int other = mat == rmat ? gmat : rmat;
 					float4 op = mat_params(mp, other);
 					float3 owp = (u.camera_pos.xyz - in.view) / op.x;
 					float3 oalb = triplanar_sample(mat_albedo, mat_samp, owp, w, float(other - 1), u.debug.y).rgb
 					            * mix(float3(1.0), tint, 0.6);
-					if (other == gmat && mp.p[16].x > 0.0 && dot(in.view, in.view) < 2500.0 * 140.0 * 2500.0 * 140.0) {
-						oalb *= mix(float3(1.0), field_crop((u.camera_pos.xyz - in.view).xz, mp), mp.p[16].x);
+					if (other == gmat && mp.p[MP_FIELDS].x > 0.0 && dot(in.view, in.view) < 2500.0 * 140.0 * 2500.0 * 140.0) {
+						oalb *= mix(float3(1.0), field_crop((u.camera_pos.xyz - in.view).xz, mp), mp.p[MP_FIELDS].x);
 					}
 					float own_w = mat == rmat ? rw : 1.0 - rw;
 					albedo = mix(oalb, albedo, own_w);
+				}
+				/* SNOW ON THE FAR PEAKS, PER PIXEL (3 Dec; fade.w bit 256).
+				   The terrain's snow was a TEXTURE chosen a triangle at a
+				   time - the white texture where two corners were nearly
+				   white - so the snow line was a row of whole triangles:
+				   white teeth on brown rock along the whole range (the author:
+				   "those mesh triangles on the altima horizon"). The mesh
+				   keeps its ground material everywhere now and the snow is
+				   read here from the vertex colour, which the build whitens
+				   by how much snow lies there: every channel high is snow,
+				   and the line runs smoothly through the triangles. */
+				if ((int(u.fade.w) & (16 | 256)) == (16 | 256)) {
+					float sn = smoothstep(0.52, 0.80, min(in.color.r, min(in.color.g, in.color.b)));
+					albedo = mix(albedo, float3(0.70, 0.73, 0.78), sn);
 				}
 				ao = arm.r;
 				Nl = float3(Nb.x, -Nb.y, Nb.z);
@@ -2637,6 +2722,89 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					float G = ngl <= 0.0 ? 0.0 : (denom > 0.0 ? min(1.0, ngl / denom) : 1.0);
 					sun_occ *= G * (1.0 + G - G * G);
 				}
+			}
+			/* FUN's CARTOON ROAD (FUN_TRACK_SURFACE.md; the author's picks, 30 Nov):
+			   every face of the road (track class 1) is one clean colour of the
+			   circuit's own, the asphalt lending only a breath of grain, and
+			   the 1995 tile's markings in two tones - the marking at a fixed
+			   strength of its own hue over the deck, nothing between. A tile
+			   the road binding did not see (a tunnel's lamp floor) takes its
+			   markings from the texel's own brightness. Then painted CHEVRONS
+			   before each bend, pointing the way (track.c; mp.p[176+]). Not on
+			   an emitting texel. */
+			if (u.toon.x > 0.5 && u.toon.x < 1.5 && mp.p[MP_TOON_DECK].w > 0.5 && emitter <= 0) {
+				float3 tl = srgb_to_linear(tex_color.rgb);
+				float tlum = dot(tl, float3(0.2126, 0.7152, 0.0722));
+				/* The grid and the pads (alpha 253, track.c) keep their whole
+				   painting in two tones: a lower threshold. */
+				bool marked = in.color.a > 0.985 && in.color.a < 0.994;
+				float cov = toon_cov >= 0.0 ? toon_cov : smoothstep(0.36, 0.50, tlum);
+				if (marked) {
+					cov = toon_cov >= 0.0 ? smoothstep(paint_from + 0.03, paint_from + 0.09, dot(toon_paint, float3(0.2126, 0.7152, 0.0722)))
+					                      : smoothstep(0.12, 0.22, tlum);
+				}
+				float3 mk = toon_cov >= 0.0 ? toon_paint : tl;
+				float mmax = max(mk.r, max(mk.g, mk.b));
+				float3 paint = mmax > 1e-3 ? mk / mmax : float3(1.0);
+				float psat = mmax > 1e-3 ? (mmax - min(mk.r, min(mk.g, mk.b))) / mmax : 0.0;
+				paint = mix(float3(0.78), paint * 0.70, smoothstep(0.15, 0.45, psat));
+				/* A LIVE PAD (alpha 252): a dark panel under its glow, which
+				   gives it its colour (render_metal_push_emissive). */
+				if (marked && in.color.a < 0.990) {
+					paint = float3(0.035, 0.04, 0.06);
+				}
+				albedo = mix(mp.p[MP_TOON_DECK].xyz * toon_grain, paint, cov);
+				float3 wp = u.camera_pos.xyz - in.view;
+				int arrows = int(mp.p[MP_TOON_KERB_B].w + 0.5);
+				for (int k = 0; k < 12 && k < arrows; k++) {
+					float4 ac = mp.p[MP_TOON_ARROWS + k * 3];
+					float3 d = wp - ac.xyz;
+					if (dot(d, d) > ac.w * ac.w * 12.0) {
+						continue;
+					}
+					float uu = dot(d, mp.p[MP_TOON_ARROWS + 2 + k * 3].xyz) / ac.w;   /* toward the turn */
+					/* Along the road a marking is STRETCHED, as real road
+					   markings are: from a chase camera a few metres up, a
+					   chevron as long as it is wide is a two-pixel sliver at
+					   fifty metres (the first captures showed nothing). */
+					float vv = dot(d, mp.p[MP_TOON_ARROWS + 1 + k * 3].xyz) / (ac.w * 3.5);
+					/* Three chevrons across the road, each a ">" pointing the
+					   way it turns. */
+					float best = 1e9;
+					for (int c = -1; c <= 1; c++) {
+						float2 q = float2(uu - float(c) * 0.95, abs(vv));
+						float2 a0 = float2(0.38, 0.0), a1 = float2(-0.30, 0.62);
+						float2 e = a1 - a0;
+						float t = saturate(dot(q - a0, e) / dot(e, e));
+						best = min(best, length(q - a0 - e * t));
+					}
+					float fw = max(fwidth(best), 1e-4);
+					float chev = 1.0 - smoothstep(0.15 - fw, 0.15 + fw, best);
+					albedo = mix(albedo, float3(0.86, 0.82, 0.70), chev);
+				}
+				spec *= 0.6;
+			}
+			/* FUN's CARTOON KERBS: the band of each face beside the road up to
+			   mp.p[MP_TOON_KERB_A].w above it is broad stripes in the circuit's two
+			   colours, counted along the road from the face's own vertex
+			   colours (r how far along its section, g how many stripes the
+			   section holds, b its height above the road over 3 m); above the
+			   band, a clean wall with the 1995 painting faintly in it. Not a
+			   lamp's tile. */
+			if (toon_kerb && mapv < 128) {
+				float along = in.color.r * 2.0;           /* the vertex colour is stored at half */
+				float count = floor(in.color.g * 2.0 * 255.0 + 0.5);
+				float h = in.color.b * 2.0 * 3.0 * 140.0;
+				float sp = along * count;
+				float fw = max(fwidth(sp), 1e-4);
+				float tri = abs(fract(sp * 0.5) * 2.0 - 1.0);     /* 1 at a stripe's middle of one colour, 0 the other's */
+				float stripe = smoothstep(0.5 - fw, 0.5 + fw, tri);
+				float3 kerb = mix(mp.p[MP_TOON_KERB_B].xyz, mp.p[MP_TOON_KERB_A].xyz, stripe);
+				float3 tex_l = srgb_to_linear(tex_color.rgb);
+				float3 wall = mix(float3(0.62, 0.62, 0.64), tex_l, 0.35);
+				float band = 1.0 - smoothstep(mp.p[MP_TOON_KERB_A].w * 0.92, mp.p[MP_TOON_KERB_A].w * 1.08, h);
+				albedo = mix(wall, kerb, band);
+				spec *= 0.5;
 			}
 
 			/* Both terms are irradiance, in the same units, so there is one
@@ -2793,10 +2961,10 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			   back as light: the baked colour weighted by its own saturation,
 			   so grey shading adds nothing and a red pool lights red. Never on
 			   a hull. */
-			if (mp.p[25].z > 0.0 && u.air.w < 0.5) {
+			if (mp.p[MP_FAR].z > 0.0 && u.air.w < 0.5) {
 				float bmx = max(baked.r, max(baked.g, baked.b));
 				float bsat = bmx > 1e-3 ? (bmx - min(baked.r, min(baked.g, baked.b))) / bmx : 0.0;
-				pulse += baked * (bsat * bsat * mp.p[25].z);
+				pulse += baked * (bsat * bsat * mp.p[MP_FAR].z);
 			}
 			/* The track's coloured light on the hull (9 Nov; the author: "like the PS1"). */
 			if (u.air.w > 0.5 && u.air.w < 12.5) {
@@ -2851,11 +3019,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			   - SHEEN: grass seen at a grazing angle goes silvery, most when
 			     looking toward the sun (light through the blades).
 			   Green surfaces only (their albedo says so), never a hull or the
-			   road. mp.p[17].w the strength, 0 unless CINEMATIC. */
-			if (mp.p[17].w > 0.0 && u.air.w < 0.5 && !road_px) {
+			   road. mp.p[MP_GROUND].w the strength, 0 unless CINEMATIC. */
+			if (mp.p[MP_GROUND].w > 0.0 && u.air.w < 0.5 && !road_px) {
 				float green = saturate((albedo.g - max(albedo.r, albedo.b)) * 14.0);
 				if (green > 0.0) {
-					float k = green * mp.p[17].w;
+					float k = green * mp.p[MP_GROUND].w;
 					float2 wm = (u.camera_pos.xz - in.view.xz) / 140.0;
 					float2 hv = -in.view.xz;
 					float hl = length(hv);
@@ -2901,12 +3069,12 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				float ndv = saturate(dot(N, V));
 				float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
 				float2 rings = float2(0.0);
-				if (mp.p[100].x > 0.0 && puddle > 0.02) {
+				if (mp.p[MP_RAIN].x > 0.0 && puddle > 0.02) {
 					float rd = length(in.view);
 					float near_k = 1.0 - smoothstep(2800.0, 4200.0, rd);
 					if (near_k > 0.0) {
 						rings = rain_rings((u.camera_pos.xz - in.view.xz) / 140.0, a.night.z)
-							* (near_k * puddle * min(mp.p[100].x, 1.0));
+							* (near_k * puddle * min(mp.p[MP_RAIN].x, 1.0));
 					}
 				}
 				/* Water is not glass. The trace's mirror is read along a short
@@ -2950,7 +3118,17 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				if (lw > 0.0) {
 					Lr /= lw;
 				}
-				else {
+				/* THE TRACE FADES INTO THE FALLBACK (1 Dec): over the last
+				   pl.einfo.w of the road trace's reach (pl.einfo.z), so there
+				   is no line up the road where walls and lamps appear all at
+				   once. einfo.w 0 is the old hard switch. */
+				float kt = lw > 0.0 ? 1.0 : 0.0;
+				if (lw > 0.0 && pl.einfo.w > 0.0 && pl.einfo.z > 0.0) {
+					float rd = length(in.view);
+					kt = 1.0 - smoothstep(pl.einfo.z * (1.0 - pl.einfo.w), pl.einfo.z * 0.97, rd);
+				}
+				if (kt < 1.0) {
+					float3 Lt = Lr;
 					float3 R = reflect(-V, N);
 					float3 Ra = float3(R.x, -R.y, R.z);
 					Lr = sky_view_lut.sample(lut_samp, sky_view_uv(a, Ra)).rgb;
@@ -2970,6 +3148,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 							Lr *= mix(float3(1.0), clamp(Le / max(Ls_open, float3(1e-6)), 0.0, 1.5), gi_in);
 						}
 					}
+					Lr = mix(Lr, Lt, kt);
 				}
 				/* A damp film reflects far less than standing water; and the
 				   whole of it at 0.8 (17 Oct, the author: "reduce the track
@@ -3077,17 +3256,17 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			   hulls are: flat normals reflect in facets. The reflection is
 			   occluded by the ray-traced AO and by how much of the sky the
 			   irradiance volume says this point sees, so a tunnel does not
-			   mirror a blue sky. Roughness is floored (mp.p[9]) because a small
+			   mirror a blue sky. Roughness is floored (mp.p[MP_HULL]) because a small
 			   bright facet sparkles. */
 			if (hull > 0) {
-				float4 hp = mp.p[9];
+				float4 hp = mp.p[MP_HULL];
 				float rough = hull == 1 ? hp.x : (hull == 2 ? hp.y : hp.z);
 				/* The hull detail's coat variation and grime (CINEMATIC 1):
 				   1 and 0 unless CINEMATIC. */
 				rough = mix(clamp(rough * hull_rough_k, 0.08, 1.0), 0.75, hull_grime);
 				float3 F0 = float3(0.04);
 				/* The hull texel's share as albedo (material_params 15.z). */
-				float hull_alb = hull <= 3 && mp.p[15].z > 0.0 ? mp.p[15].z : 1.0;
+				float hull_alb = hull <= 3 && mp.p[MP_HULL_COAT].z > 0.0 ? mp.p[MP_HULL_COAT].z : 1.0;
 				float3 kd = albedo * hull_alb;
 				/* WATER (Terramax session 3; the lessons of QuakeM5's water,
 				   Sep 2026: the SURFACE is what reads - ripples travelling
@@ -3142,7 +3321,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					float2 m = wpos.xz / 140.0;
 					float t = a.night.z;
 					float e = 1.0 / 256.0;
-					float chop = mp.p[12].z;
+					float chop = mp.p[MP_FROST].z;
 					float foam = 0.0;
 					float2 g;
 					if (chop > 0.0) {
@@ -3153,9 +3332,9 @@ static const char *const MSL_BODY = MSL_SOURCE(
 						   for its length (c = sqrt(g L / 2 pi): 3 m/s at 6 m,
 						   2 at 2.6, 1.3 at 1.1) - their slopes turned back into
 						   the world's; white FOAM where the three heights pile
-						   up into a crest. mp.p[12].w the wind's heading,
+						   up into a crest. mp.p[MP_FROST].w the wind's heading,
 						   blowing toward (x sin, z cos, as the clouds). */
-						float wd = mp.p[12].w;
+						float wd = mp.p[MP_FROST].w;
 						float2 W = float2(sin(wd), cos(wd));
 						float2 C = float2(-W.y, W.x);
 						float2 q = float2(dot(m, W), dot(m, C));
@@ -3229,7 +3408,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				     sooty frost, then the full coat. Hull draws only. */
 				float frost_veil = 0.0, frost_ridge = 0.0, frost_cov = 0.0, frost_foot = 1.0;
 				float2 frost_ft = float2(0.0);
-				float frost = mp.p[12].x;
+				float frost = mp.p[MP_FROST].x;
 				int frost_owner = int(u.air.w + 0.5);
 				if (frost > 0.0 && u.air.w > 0.5 && !chrome) {
 					float3 f_wp = u.camera_pos.xyz - in.view;
@@ -3266,8 +3445,8 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					/* GRID_12: ships 9-12 have their rows appended after the
 					   table (125.. the boxes, 101.. the nozzles), so no row
 					   anything else reads moved. */
-					int frost_box = frost_owner <= 8 ? 75 + (frost_owner - 1) * 2 : 125 + (frost_owner - 9) * 2;
-					int frost_noz = frost_owner <= 8 ? 27 + (frost_owner - 1) * 6 : 101 + (frost_owner - 9) * 6;
+					int frost_box = frost_owner <= 8 ? MP_FROST_BOXES + (frost_owner - 1) * 2 : MP_FROST_BOXES_B + (frost_owner - 9) * 2;
+					int frost_noz = frost_owner <= 8 ? MP_FROST_NOZZLES + 1 + (frost_owner - 1) * 6 : MP_FROST_NOZZLES_B + (frost_owner - 9) * 6;
 					if (frost_owner >= 1 && frost_owner <= 12 && mp.p[frost_box + 1].x > 0.0) {
 						float3 g = saturate((op - mp.p[frost_box].xyz) * mp.p[frost_box + 1].xyz);
 						float3 uvw = float3(g.x, g.y, (float(frost_owner - 1) + (g.z * 95.0 + 0.5) / 96.0) / 12.0);
@@ -3283,7 +3462,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					   (a Qirex slot is 83 wide), a distance forward counting
 					   for less than one aft: the heat runs up the nacelle. */
 					float s = 100.0, soot = 0.0, wet = 0.0, glaze = 0.0;
-					if (frost_owner >= 1 && frost_owner <= 12 && mp.p[26].x > 0.0) {
+					if (frost_owner >= 1 && frost_owner <= 12 && mp.p[MP_FROST_NOZZLES].x > 0.0) {
 						float d = 1e6;
 						for (int j = 0; j < 3; j++) {
 							float4 c = mp.p[frost_noz + j * 2];
@@ -3299,7 +3478,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 						}
 						if (d < 1e5) {
 							float burn = pl.hburn[(frost_owner - 1) / 4][(frost_owner - 1) % 4];
-							float reach = (55.0 + 65.0 * burn) * mp.p[26].x;
+							float reach = (55.0 + 65.0 * burn) * mp.p[MP_FROST_NOZZLES].x;
 							s = d / reach + (n2 - 0.5) * 0.28;
 							wet = smoothstep(0.34, 0.42, s) * (1.0 - smoothstep(0.55, 0.66, s));
 							glaze = smoothstep(0.58, 0.68, s) * (1.0 - smoothstep(0.8, 1.0, s));
@@ -3313,7 +3492,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					   them. Softened by the texel footprint, so a far hull reads
 					   as density rather than crawling. A haze of finer frost
 					   lies between them, and the paint shows through both. */
-					float2 ft = fq / (190.0 * mix(0.5, 1.0, mp.p[26].y));
+					float2 ft = fq / (190.0 * mix(0.5, 1.0, mp.p[MP_FROST_NOZZLES].y));
 					float4 fc = frost_tex.sample(cloud_samp, ft);
 					float foot = max(length(dfdx(ft)), length(dfdy(ft))) * 512.0;
 					/* Up close the arrival gives a crisp, continuous edge; once a
@@ -3362,7 +3541,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   which read as a sheen of plastic wrap rather than paint. */
 				/* Water is exempt (17 Oct): at a grazing angle it IS a mirror,
 				   and under the paint's ceiling the river never became one. */
-				float graze = (hull == 4 && u.cine.w > 0.5) || chrome ? 1.0 - rough : min(1.0 - rough, mp.p[15].y > 0.0 ? mp.p[15].y : 1.0);
+				float graze = (hull == 4 && u.cine.w > 0.5) || chrome ? 1.0 - rough : min(1.0 - rough, mp.p[MP_HULL_COAT].y > 0.0 ? mp.p[MP_HULL_COAT].y : 1.0);
 				float3 Fe = F0 + (max(float3(graze), F0) - F0) * pow(1.0 - ndv, 5.0);
 				Fe *= 1.0 - 0.6 * hull_grime;
 				float3 R = reflect(-Va, Nh);
@@ -3388,7 +3567,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   its dark, one turned to open sky the sky. It replaces the
 				   single guess about the normal (seen), which could not tell a
 				   facet facing the canyon wall from one facing the gap. */
-				if (mp.p[15].x > 0.5 && hull <= 3 && u.gi0.w > 0.5 && gi_in > 0.0 && !ref_ambient) {
+				if (mp.p[MP_HULL_COAT].x > 0.5 && hull <= 3 && u.gi0.w > 0.5 && gi_in > 0.0 && !ref_ambient) {
 					float rv = 0.0;
 					int rpath = 0;
 					float3 Le = gi_scene(gi_v0, gi_v1, gi_v2, gi_v3, gi_vis, gd0, gd1, gd2, gd3, gd_vis, gb, lut_samp,
@@ -3527,20 +3706,20 @@ static const char *const MSL_BODY = MSL_SOURCE(
 					float g = 0.6;
 					float phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * dot(Va, -L), 1.5);
 					float rim = pow(1.0 - ndv, 2.0) * 0.3 + 0.7 * frost_ridge;
-					float amount = saturate(frost_veil * 1.2) * rim * phase * 0.15 * mp.p[26].w;
+					float amount = saturate(frost_veil * 1.2) * rim * phase * 0.15 * mp.p[MP_FROST_NOZZLES].w;
 					/* All the light on the frost, not the sun alone: in a blizzard
 					   the sun is gone and the sky is the source, and at night it
 					   is the moon and the lamps. */
 					float3 frost_src = sun_e * sun_occ / 3.14159265 + lit * 1.2;
 					frost_light = min(amount, 1.5) * frost_src;
-					if (mp.p[26].z > 0.0 && frost_cov > 0.05) {
+					if (mp.p[MP_FROST_NOZZLES].z > 0.0 && frost_cov > 0.05) {
 						float3 H = normalize(L + Va);
 						float want = log2(max(frost_foot * 3.0, 1.0));
 						float l0 = floor(want), lw = want - l0;
 						float c0 = pow(2.0, l0), c1 = c0 * 2.0;
 						float2 uvt = frost_ft * 512.0;
 						float gl = frost_glint(uvt, c0, Nl, H) * (1.0 - lw) + frost_glint(uvt, c1, Nl, H) * lw;
-						frost_light += gl * frost_cov * mp.p[26].z * 4.0 * frost_src;
+						frost_light += gl * frost_cov * mp.p[MP_FROST_NOZZLES].z * 4.0 * frost_src;
 					}
 				}
 				out_rgb = (kd * (1.0 - Fe * sheen) * lit + (sun_spec + Fe * Ls * seen) * sheen + frost_light) * u.light.x;
@@ -3566,7 +3745,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				/* The mask is a painted lamp's CORE, in the gap between it
 				   and the light painted round it (content.c); texture_measure
 				   bakes the same mask into the volume. */
-				emitted = c * saturate((cl - 0.5) / 0.15) * mp.p[4 + emitter].x * mp.p[4 + emitter].w * u.light.x;
+				emitted = c * saturate((cl - 0.5) / 0.15) * mp.p[MP_LAMP + emitter].x * mp.p[MP_LAMP + emitter].w * u.light.x;
 			}
 			/* Debug 6: the lamp term alone - which is how a clipped pixel is
 			   told apart as a LAMP, which the clipping gate excludes, or not. */
@@ -3720,7 +3899,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				discard_fragment();
 			}
 			color.rgb /= max(tex_color.a, 1.0 / 255.0);
-			color.a = lod_fading ? 1.0 : in.color.a;
+			color.a = (lod_fading || (u.toon.x > 0.5 && in.color.a > 0.985)) ? 1.0 : in.color.a;
 		}
 
 		/* The captured sky is not up yet on this arm, so the fade falls back to
@@ -3746,8 +3925,32 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				   its glow is light and a shadow cannot darken it, but with the
 				   ship's real shadow the pads read as the shadow lifting off
 				   the road (the author, 8 Oct). Dimmed under a near caster only. */
-				if (u.effect.z < -0.5 && u.shadow2.w > 0.5) {
+				if (u.effect.z < -0.5 && u.effect.z > -1.5 && u.shadow2.w > 0.5) {
 					color.rgb *= mix(0.35, 1.0, shadow_lut.sample(lut_samp, in.position.xy / u.screen.zw).a);
+				}
+				/* IN THE AIR (effect.z -2, render.h): FUN's sky show - balloons,
+				   blimps, kites, airships - is drawn unlit at a chosen screen
+				   level and took none of the air in front of it, so it stood
+				   out of Silverstream's blizzard and Korodera's smog (the author, 30
+				   Nov). It takes the frame's aerial perspective now: what the
+				   air lets through, and the air's own light over it, faded
+				   with the coverage so a translucent edge is not lit twice. */
+				/* -1.25 is a CARTOON PAD: dimmed by the air in front, as an added
+				   draw, so its glow never cuts through weather (the author, 30 Nov). */
+				bool pad_air = u.effect.z < -1.1 && u.effect.z > -1.5;
+				if ((u.effect.z < -1.5 || pad_air) && u.grade.y > 0.0) {
+					float d = length(in.view);
+					float3 ad = float3(-in.view.x, in.view.y, -in.view.z) / max(d, 1e-3);
+					float x = d * u.grade.y;
+					float4 ap = aerial_read(aerial_lut, lut_samp, sky_view_uv(a, ad), sqrt(saturate(x)), false);
+					if (x > 1.0) {
+						float T = clamp(ap.a, 1e-4, 0.9999);
+						float Td = pow(T, x);
+						ap = float4(ap.rgb * ((1.0 - Td) / (1.0 - T)), Td);
+					}
+					/* -3 is an ADDED draw (a shooting star): the air dims it and
+					   adds nothing, or the streak would carry the air's light. */
+					color.rgb = color.rgb * ap.a + (u.effect.z > -2.5 && !pad_air ? ap.rgb * u.light.x : float3(0.0));
 				}
 			}
 		}
@@ -3942,7 +4145,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   and the blowing snow never reached it. The surface's own aerial step. */
 	static inline void feed_haze(thread const vertex_out &in, constant uniforms &u, constant atmosphere &a,
 	                             texture3d<float> aerial_lut, sampler lut_samp, constant material_params &mp, thread float4 &c) {
-		if (u.grade.y <= 0.0 || mp.p[91].w > 0.5) {
+		if (u.grade.y <= 0.0 || mp.p[MP_MISC].w > 0.5) {
 			return;
 		}
 		float d = length(in.view);
@@ -4001,8 +4204,8 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		o.clip_cur = u.vp_cur * wp;
 		o.clip_prev = u.vp_prev * (u.model_prev * float4(v.pos, 1.0));
 
-		if (u.grade.x > 0.5 && u.effect.y > 0.5 && u.effect.y < 1.5 && u.vector.x <= 0.0 && mp.p[17].z < 3.5) {
-			bool small_particle = u.effect.x < 0.0 || (mp.p[17].z > 0.5 && mp.p[17].z < 1.5);
+		if (u.grade.x > 0.5 && u.effect.y > 0.5 && u.effect.y < 1.5 && u.vector.x <= 0.0 && mp.p[MP_GROUND].z < 3.5) {
+			bool small_particle = u.effect.x < 0.0 || (mp.p[MP_GROUND].z > 0.5 && mp.p[MP_GROUND].z < 1.5);
 			float3 wpos = wp.xyz;
 			float3 Vp = normalize(o.view);
 			float3 Ls = normalize(a.sun_direction.xyz);
@@ -4296,17 +4499,17 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		         : role == 1 ? mp.p[base + 2].xyz * (floor ? 0.75 : 1.0)
 		         : mp.p[base + 3].xyz;
 		bool rb = role == 0 ? (mask & 1) != 0 : (mask & 2) != 0;
-		if (rb && mp.p[24].w >= 1.0) {
-			c = vec_hue((wp.x + wp.z) / (140.0 * 500.0) + (mp.p[24].w - 1.0) + off);
+		if (rb && mp.p[MP_VEC_PALETTE + 5].w >= 1.0) {
+			c = vec_hue((wp.x + wp.z) / (140.0 * 500.0) + (mp.p[MP_VEC_PALETTE + 5].w - 1.0) + off);
 		}
 		return c;
 	}
 	static inline float3 vec_pal(constant material_params &mp, int role, bool floor, float3 wp, float off) {
-		float3 to = vec_pal_one(mp, 19, int(mp.p[98].y + 0.5), role, floor, wp, off);
-		if (mp.p[98].x >= 1.0) {
+		float3 to = vec_pal_one(mp, MP_VEC_PALETTE, int(mp.p[MP_VEC_FADE].y + 0.5), role, floor, wp, off);
+		if (mp.p[MP_VEC_FADE].x >= 1.0) {
 			return to;
 		}
-		return mix(vec_pal_one(mp, 92, int(mp.p[98].z + 0.5), role, floor, wp, off), to, mp.p[98].x);
+		return mix(vec_pal_one(mp, MP_VEC_PALETTE_FROM, int(mp.p[MP_VEC_FADE].z + 0.5), role, floor, wp, off), to, mp.p[MP_VEC_FADE].x);
 	}
 
 	static inline float4 vector_shade(thread const vertex_out &in, float3 bc, uint mask,
@@ -4320,8 +4523,8 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			/* THE AUDIT (VECTOR_COMPLETE.md step 0; WIPEOUT_VECTOR_AUDIT=1):
 			   anything that is not a surface's edges and reads a texture other
 			   than the push API's white one is a PICTURE, painted magenta. */
-			if (mp.p[100].y > 0.5) {
-				float2 dt = abs(in.uv * ATLAS_PX - mp.p[100].zw);
+			if (mp.p[MP_RAIN].y > 0.5) {
+				float2 dt = abs(in.uv * ATLAS_PX - mp.p[MP_RAIN].zw);
 				if (max(dt.x, dt.y) > 3.0 && shade.a > 0.004) {
 					return float4(float3(1.0, 0.0, 1.0) * u.vector.z * 2.0, max(shade.a, 0.5));
 				}
@@ -4331,9 +4534,9 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		float w = u.vector.w;
 		/* RAINBOW++'s NEON TUBES (Stage 2; row 158.x, 0 off): a line widened
 		   so it has room for a white-hot core in a coloured skirt. */
-		float tube_w = max(mp.p[158].x, 0.0);   /* over 1 a wider tube */
+		float tube_w = max(mp.p[MP_RPP_STAGES].x, 0.0);   /* over 1 a wider tube */
 		float tube = saturate(tube_w);
-		float uv_k = max(mp.p[158].y, 0.0);      /* over 1 a stronger wash */
+		float uv_k = max(mp.p[MP_RPP_STAGES].y, 0.0);      /* over 1 a stronger wash */
 		float uv = saturate(uv_k);
 		w *= 1.0 + 0.5 * tube_w;
 		float3 fw = max(fwidth(bc), float3(1e-5));
@@ -4354,7 +4557,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		   look the cinematic tier turned down is the vector look's own.
 		   Additive (shields_draw), so black where there is no edge. */
 		if (shield) {
-			return float4(mp.p[24].xyz * u.vector.z * 0.6 * e, 1.0);
+			return float4(mp.p[MP_VEC_PALETTE + 5].xyz * u.vector.z * 0.6 * e, 1.0);
 		}
 		/* AN INDOOR CEILING (Talon's Reach; scene.c, effect.y 4): the 1995
 		   dome is the sky there, and drawn as its painting it hung a picture
@@ -4389,7 +4592,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			/* Clean (RAINBOW++ Stage 6, row 159.w the mip bias): the outline of
 			   a cut-out sprite from its alpha that many mips softer, so a tree
 			   is its shape, not every leaf's noise. */
-			float al = (mp.p[159].w > 0.0 ? atlas.sample(samp, in.uv, bias(mp.p[159].w)).a : atlas.sample(samp, in.uv).a) * in.color.a;
+			float al = (mp.p[MP_RPP_DROP].w > 0.0 ? atlas.sample(samp, in.uv, bias(mp.p[MP_RPP_DROP].w)).a : atlas.sample(samp, in.uv).a) * in.color.a;
 			float ad = abs(al - 0.5) / max(fwidth(al), 1e-4);
 			e = max(e, 1.0 - smoothstep(w, w + 1.2, ad));
 		}
@@ -4405,7 +4608,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			float3 vc = in.color.rgb;
 			float m = max(max(vc.r, vc.g), vc.b);
 			vc = m > 0.01 ? vc / m : float3(1.0);
-			float3 hull = mp.p[98].x >= 1.0 ? mp.p[23].xyz : mix(mp.p[96].xyz, mp.p[23].xyz, mp.p[98].x);
+			float3 hull = mp.p[MP_VEC_FADE].x >= 1.0 ? mp.p[MP_VEC_PALETTE + 4].xyz : mix(mp.p[MP_VEC_PALETTE_FROM + 4].xyz, mp.p[MP_VEC_PALETTE + 4].xyz, mp.p[MP_VEC_FADE].x);
 			pal = mix(hull, vc, 0.5);
 			/* RAINBOW++'s TEAM NEON (RAINBOW_PLUS_PLUS.md Stage 1): a ship's
 			   lines in its team's own colour (row 134 + the ship), so it
@@ -4413,9 +4616,9 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			   white-hot core in that colour, and a little brighter. The mines
 			   and statues (99) keep the palette. */
 			int ship = int(u.air.w + 0.5) - 1;
-			float tk = saturate(mp.p[133].y);
+			float tk = saturate(mp.p[MP_RPP].y);
 			if (tk > 0.0 && ship >= 0 && ship < 12) {
-				float4 neon = mp.p[134 + ship];
+				float4 neon = mp.p[MP_RPP_NEON + ship];
 				pal = mix(pal, neon.xyz, tk);
 				if (neon.w > 0.5) {
 					neon_core = tk;
@@ -4473,16 +4676,16 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		   terrain, and only where there is a line to light (most of a frame
 		   is the fill between lines). */
 		float3 cast = float3(0.0);
-		if (mp.p[133].z > 0.0 && u.air.w < 0.5 && !terrain && (e > 0.002 || ge > 0.002)) {
-			float inv = 1.0 / (mp.p[133].w * mp.p[133].w);
+		if (mp.p[MP_RPP].z > 0.0 && u.air.w < 0.5 && !terrain && (e > 0.002 || ge > 0.002)) {
+			float inv = 1.0 / (mp.p[MP_RPP].w * mp.p[MP_RPP].w);
 			for (int i = 0; i < 12; i++) {
-				float4 sp = mp.p[146 + i];
+				float4 sp = mp.p[MP_RPP_GLOW + i];
 				if (sp.w > 0.0) {
 					float3 dv = wp - sp.xyz;
-					cast += mp.p[134 + i].xyz * (sp.w * exp(-dot(dv, dv) * inv));
+					cast += mp.p[MP_RPP_NEON + i].xyz * (sp.w * exp(-dot(dv, dv) * inv));
 				}
 			}
-			cast *= mp.p[133].z * u.vector.z;
+			cast *= mp.p[MP_RPP].z * u.vector.z;
 		}
 		/* Under BLACKLIGHT the fill between the lines is a faint violet, not
 		   the palette's hue, and a little brighter. */
@@ -4490,14 +4693,14 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		float glow_e = ge * saturate((alt - 1.0) / 6.0) * in.fade;
 		/* RAINBOW+: the edges flash on the beat, a ring of light running
 		   away down the road from the camera through the beat. */
-		if (mp.p[99].w > 0.0) {
+		if (mp.p[MP_VIBE].w > 0.0) {
 			/* From the PLAYER'S eye (row 172), not this camera's: on a
 			   billboard the camera looks back at the ship, and the ring ran
 			   from it back down the road. */
-			float3 ring_from = mp.p[172].w > 0.5 ? mp.p[172].xyz : u.camera_pos.xyz;
-			float dm = length(u.camera_pos.xyz - in.view - ring_from) / 140.0 - mp.p[99].x * 180.0;
-			float ring = exp(-(dm * dm) / 200.0) * (1.0 - mp.p[99].x);
-			glow_e *= 1.0 + mp.p[99].w * (3.5 * ring + 1.5 * mp.p[99].y);
+			float3 ring_from = mp.p[MP_EYE].w > 0.5 ? mp.p[MP_EYE].xyz : u.camera_pos.xyz;
+			float dm = length(u.camera_pos.xyz - in.view - ring_from) / 140.0 - mp.p[MP_VIBE].x * 180.0;
+			float ring = exp(-(dm * dm) / 200.0) * (1.0 - mp.p[MP_VIBE].x);
+			glow_e *= 1.0 + mp.p[MP_VIBE].w * (3.5 * ring + 1.5 * mp.p[MP_VIBE].y);
 		}
 		/* RAINBOW++'s MUSIC EDGES (Stage 3; edge mask bits 6-8, level 16-23,
 		   hue 24-29, kind 30): the road's spectrum ladder and the tunnel
@@ -4512,7 +4715,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			if ((mbits & 1u) != 0u) { md = min(md, bc.x / fw.x); }
 			if ((mbits & 2u) != 0u) { md = min(md, bc.y / fw.y); }
 			if ((mbits & 4u) != 0u) { md = min(md, bc.z / fw.z); }
-			float mk = ((mask >> 30) & 1u) != 0u ? mp.p[158].w : mp.p[158].z;
+			float mk = ((mask >> 30) & 1u) != 0u ? mp.p[MP_RPP_STAGES].w : mp.p[MP_RPP_STAGES].z;
 			float ml = float((mask >> 16) & 255u) / 255.0;
 			float mh = float((mask >> 24) & 63u) / 63.0;
 			float me = (1.0 - smoothstep(1.3 * w - 0.6, 1.3 * w + 0.6, md)) + 0.4 * exp(-md / (2.5 * w + 1.0));
@@ -4537,14 +4740,14 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			float3 pcol = float3(0.0);
 			float pk = 0.0;
 			for (int i = 0; i < 4; i++) {
-				float4 pc = mp.p[160 + i];
+				float4 pc = mp.p[MP_RPP_PULSES + i];
 				if (pc.w > 0.0) {
 					float3 dv = wp - pc.xyz;
-					float4 pn = mp.p[164 + i];
+					float4 pn = mp.p[MP_RPP_PULSES + 4 + i];
 					float al = dot(dv, pn.xyz) / pn.w;
 					float rr = dot(dv, dv) - al * al * pn.w * pn.w;
 					float s = pc.w * exp(-al * al) * (1.0 - smoothstep(900.0e4, 3600.0e4, rr));
-					pcol += mp.p[168 + i].xyz * s;
+					pcol += mp.p[MP_RPP_PULSES + 8 + i].xyz * s;
 					pk += s;
 				}
 			}
@@ -4560,7 +4763,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		   their neon); on the drop one SHOCKWAVE runs out from the camera at
 		   200 m/s for 1.3 s, a ring of light on everything it crosses, white
 		   at its crest. A ring, never the whole frame (the comfort rule). */
-		float bd = mp.p[159].x;
+		float bd = mp.p[MP_RPP_DROP].x;
 		if (bd > 0.0 && u.air.w < 0.5) {
 			const float3 violet = float3(0.55, 0.18, 1.0);
 			float ll = max(max(lines_out.r, lines_out.g), lines_out.b);
@@ -4568,14 +4771,14 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			float fl = max(max(fill.r, fill.g), fill.b);
 			fill = mix(fill, violet * fl, 0.8 * bd) * (1.0 - 0.45 * bd);
 		}
-		float dage = mp.p[159].y;
-		if (mp.p[159].z > 0.0 && dage < 1.3 && u.air.w < 0.5) {
+		float dage = mp.p[MP_RPP_DROP].y;
+		if (mp.p[MP_RPP_DROP].z > 0.0 && dage < 1.3 && u.air.w < 0.5) {
 			/* From 15 m out, and faded in over the first 30 m, so the near
 			   road under the camera never takes the whole crest at once. */
 			float dist_m = length(in.view) / 140.0;
 			float dm = dist_m - 15.0 - dage * 200.0;
 			float fall = 1.0 - dage / 1.3;
-			float ring = exp(-(dm * dm) / 72.0) * fall * fall * mp.p[159].z * smoothstep(10.0, 40.0, dist_m);
+			float ring = exp(-(dm * dm) / 72.0) * fall * fall * mp.p[MP_RPP_DROP].z * smoothstep(10.0, 40.0, dist_m);
 			float lm = max(max(lines_out.r, lines_out.g), lines_out.b);
 			lines_out = mix(lines_out * (1.0 + 3.0 * ring), float3(lm * (1.0 + 3.0 * ring)), saturate(0.6 * ring));
 			fill += float3(0.85, 0.8, 1.0) * (u.vector.z * 0.14 * ring * in.fade);
@@ -4654,7 +4857,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				discard_fragment();
 			}
 			color.rgb /= max(tex_color.a, 1.0 / 255.0);
-			color.a = lod_fading ? 1.0 : in.color.a;
+			color.a = (lod_fading || (u.toon.x > 0.5 && in.color.a > 0.985)) ? 1.0 : in.color.a;
 		}
 		if (u.effect.x > 0.0) {
 			return float4(srgb_to_linear(color.rgb) * (u.effect.x * u.light.x), color.a * in.fade * soft);
@@ -4911,8 +5114,14 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   dot product, so "a surface turned from the sun" (down to -1) and "no
 	   surface" stay apart: the ambient occlusion wants the first and not the
 	   second. */
-	fragment float4 gbuffer_fs(
+	struct gbuffer_out {
+		float4 g [[color(0)]];
+		float4 edge [[color(1)]];
+	};
+
+	fragment gbuffer_out gbuffer_fs(
 		vertex_out in [[stage_in]],
+		float3 bc [[barycentric_coord, center_no_perspective]],
 		texture2d<float> atlas [[texture(0)]],
 		sampler samp [[sampler(0)]],
 		constant uniforms &u [[buffer(1)]],
@@ -4923,6 +5132,25 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		/* The same alpha test the colour pass makes, or the depth this writes
 		   would include pixels that pass discards. */
 		float3 ng = cross(dfdx(in.view), dfdy(in.view));
+		/* THE WAY TO THE TRIANGLE'S NEAREST EDGE (30 Nov, for FUN's CARTOON
+		   ink: the author, "Look at the ship marker roundels, they are smooth. The
+		   track edge ink line is jaggy/stepped"). Screen-linear barycentrics
+		   fall to nothing along each edge, so each one over its own screen
+		   gradient is the distance to that edge in pixels and the gradient
+		   its direction: where the true edge lies to a fraction of a pixel,
+		   which no amount of filtering a stepped G-buffer can recover. Taken
+		   before any discard, so the derivatives are the whole quad's. */
+		float3 bcx = dfdx(bc), bcy = dfdy(bc);
+		float e_d = 1e4;
+		float2 e_n = float2(0.0);
+		for (int i = 0; i < 3; i++) {
+			float2 gg = float2(bcx[i], bcy[i]);
+			float gl = length(gg);
+			if (gl > 1e-6 && bc[i] / gl < e_d) {
+				e_d = bc[i] / gl;
+				e_n = -gg / gl;
+			}
+		}
 		float4 tex_color = atlas.sample(samp, in.uv, bias(u.debug.y));
 		if ((tex_color * in.color).a == 0.0) {
 			discard_fragment();
@@ -4961,7 +5189,10 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		float3 world_pos = u.camera_pos.xyz - in.view;
 
 		float ndl = dot(Na, L);
-		return float4(world_pos + N * u.shadow.y, u.air.w > 0.5 ? ndl + 10.0 : ndl);
+		gbuffer_out o;
+		o.g = float4(world_pos + N * u.shadow.y, u.air.w > 0.5 ? ndl + 10.0 : ndl);
+		o.edge = float4(e_n, min(e_d, 60.0), 1.0);
+		return o;
 	}
 
 	/* The present blit. Three vertices, no buffer: the fullscreen triangle is
@@ -5185,7 +5416,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 				uint p = hit.primitive_id * 3;
 				float2 bc = hit.triangle_barycentric_coord;
 				float2 uv = world_uv[p] * (1.0 - bc.x - bc.y) + world_uv[p + 1] * bc.x + world_uv[p + 2] * bc.y;
-				if (atlas.sample(samp, uv / ATLAS_PX, level(0)).a < 0.5) {
+				/* A tree's card (flag 2, LIGHT_POLISH.md step 2) is tested two
+				   mips down: its 64-texel sprite's texels, stretched along a low
+				   sun, printed staircases across a slope; a rounder outline is
+				   what a tree's shadow is anyway. */
+				if (atlas.sample(samp, uv / ATLAS_PX, level(world_cut[hit.primitive_id] > 1 ? 2.0 : 0.0)).a < 0.5) {
 					r.min_distance = hit.distance + 1.0;
 					continue;
 				}
@@ -5782,7 +6017,47 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   circuit's few hundred metres of dust the air's own transmittance is
 	   nearly one and every metre scatters alike. Half resolution, like the
 	   AO; no surface (the sky) is fully lit. */
-	static inline float air_trace_fs_body(float2 pos, texture2d<float> gbuffer, constant uniforms &u, constant atmosphere &a, instance_acceleration_structure world) {
+	/* A TREE'S CARD IS SEEN THROUGH (LIGHT_POLISH.md step 3, 1 Dec). Taken
+	   whole, the forest's cards (world_cut 2) were a wall of boards: the air
+	   in front of a wooded slope read fully shaded and the low sun's glow over
+	   it went. The quick any-hit stays; only when what it found is a tree card
+	   is the ray walked closest hit by closest hit through the cards'
+	   transparent texels (two mips down, as the sun's shadow tests them), four
+	   at most - past that a forest is taken as dense enough to shade. */
+	static inline bool air_ray_blocked(ray r, instance_acceleration_structure world, texture2d<float> atlas, sampler samp,
+	                                   device const float2 *world_uv, device const uchar *world_cut, bool cut_ok) {
+		intersector<triangle_data, instancing> isect;
+		isect.assume_geometry_type(geometry_type::triangle);
+		isect.accept_any_intersection(true);
+		intersection_result<triangle_data, instancing> hit = isect.intersect(r, world, RAY_GROUND);
+		if (hit.type == intersection_type::none) {
+			return false;
+		}
+		if (!cut_ok || hit.instance_id != 0 || world_cut[hit.primitive_id] < 2) {
+			return true;
+		}
+		isect.accept_any_intersection(false);
+		for (int pass = 0; pass < 5; pass++) {
+			hit = isect.intersect(r, world, RAY_GROUND);
+			if (hit.type == intersection_type::none) {
+				return false;
+			}
+			if (hit.instance_id != 0 || world_cut[hit.primitive_id] < 2 || pass == 4) {
+				return true;
+			}
+			uint p = hit.primitive_id * 3;
+			float2 bc = hit.triangle_barycentric_coord;
+			float2 uv = world_uv[p] * (1.0 - bc.x - bc.y) + world_uv[p + 1] * bc.x + world_uv[p + 2] * bc.y;
+			if (atlas.sample(samp, uv / ATLAS_PX, level(2.0)).a >= 0.5) {
+				return true;
+			}
+			r.min_distance = hit.distance + 1.0;
+		}
+		return true;
+	}
+
+	static inline float air_trace_fs_body(float2 pos, texture2d<float> gbuffer, constant uniforms &u, constant atmosphere &a, instance_acceleration_structure world,
+	                                      texture2d<float> atlas, sampler samp, device const float2 *world_uv, device const uchar *world_cut, bool cut_ok, float sun_k) {
 		int2 gsz = int2(gbuffer.get_width(), gbuffer.get_height());
 		int2 hc = int2(pos);
 		int2 gc = min(hc * 2, gsz - 1);
@@ -5805,18 +6080,23 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		float jitter = (float(bayer[(hc.y & 3) * 4 + (hc.x & 3)]) + 0.5) / 16.0;
 
 		int n = max(int(u.air.y), 1);
+		/* MORE POINTS TOWARD THE SUN (LIGHT_POLISH.md step 3): shafts are
+		   seen where the air scatters forward, looking toward the sun - the
+		   phase function's lobe - so a view ray within about 50 degrees of
+		   it takes up to sun_k times the points (0 or 1 none), and one facing
+		   away takes them all the same. */
+		if (sun_k > 1.0) {
+			float t = saturate((dot(v, Lw) - 0.6) / 0.4);
+			n = int(float(n) * (1.0 + (sun_k - 1.0) * t * t) + 0.5);
+		}
 		float lit = 0.0;
-		intersector<instancing> isect;
-		isect.assume_geometry_type(geometry_type::triangle);
-		isect.accept_any_intersection(true);
 		for (int i = 0; i < n; i++) {
 			ray r;
 			r.origin = eye + v * (dist * (float(i) + jitter) / float(n));
 			r.direction = Lw;
 			r.min_distance = 0.0;
 			r.max_distance = 500000.0;
-			intersection_result<instancing> hit = isect.intersect(r, world, RAY_GROUND);
-			lit += hit.type == intersection_type::none ? 1.0 : 0.0;
+			lit += air_ray_blocked(r, world, atlas, samp, world_uv, world_cut, cut_ok) ? 0.0 : 1.0;
 		}
 		return lit / float(n);
 	}
@@ -5826,9 +6106,14 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		texture2d<float> gbuffer [[texture(0)]],
 		constant uniforms &u [[buffer(1)]],
 		constant atmosphere &a [[buffer(2)]],
-		instance_acceleration_structure world [[buffer(3)]]
+		instance_acceleration_structure world [[buffer(3)]],
+		texture2d<float> atlas [[texture(1)]],
+		sampler samp [[sampler(0)]],
+		device const float2 *world_uv [[buffer(4)]],
+		device const uchar *world_cut [[buffer(5)]],
+		constant float4 &cut [[buffer(6)]]
 	) {
-		return air_trace_fs_body(in.position.xy, gbuffer, u, a, world);
+		return air_trace_fs_body(in.position.xy, gbuffer, u, a, world, atlas, samp, world_uv, world_cut, cut.x > 0.5, cut.y);
 	}
 
 	/* THE NEAR TRACES IN ONE PASS (CINEMATIC_FPS.md A3, 24 Oct): the ambient
@@ -5890,7 +6175,7 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	) {
 		near_traces_out o;
 		o.ao = which.x > 0.5 ? ao_trace_fs_body(in.position.xy, gbuf, u, world, uint(which.w), inst_info) : 1.0;
-		o.air = which.y > 0.5 ? air_trace_fs_body(in.position.xy, gbuf, u, a, world) : 1.0;
+		o.air = which.y > 0.5 ? air_trace_fs_body(in.position.xy, gbuf, u, a, world, atlas, samp, world_uv, world_cut, rp2.z > 0.5, rp2.w) : 1.0;
 		o.refl = which.z > 0.5 ? reflect_trace_fs_body(in.position.xy, atlas, samp, cloud_tex, aerial_lut, pl, world_uv, world_cut, terrain_hm, hm, ship_surf, inst_info, lamp_k, sky_irradiance_lut, transmittance_lut, lut_samp, u, a, world, gi_v0, gi_v1, gi_v2, gi_v3, gi_vis, gd0, gd1, gd2, gd3, gd_vis, gb, gbuf, sky_view_lut, tri_albedo, verts, rp, rp2, mp, fl, feed) : float4(0.0, 0.0, 0.0, -1.0);
 		return o;
 	}
@@ -6200,7 +6485,11 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		constant uniforms &u [[buffer(1)]],
 		constant atmosphere &a [[buffer(2)]],
 		instance_acceleration_structure world [[buffer(3)]],
-		constant float4 &edge [[buffer(4)]]
+		constant float4 &edge [[buffer(4)]],
+		device const float2 *world_uv [[buffer(5)]],
+		device const uchar *world_cut [[buffer(6)]],
+		texture2d<float> atlas [[texture(2)]],
+		sampler samp [[sampler(0)]]
 	) {
 		int2 gsz = int2(gbuffer.get_width(), gbuffer.get_height());
 		int2 fp = clamp(int2(in.position.xy), int2(0), gsz - 1);
@@ -6290,6 +6579,29 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		r.direction = float3(L.x, -L.y, L.z);
 		r.min_distance = u.shadow.w;
 		r.max_distance = 500000.0;
+		/* With the cut-out test, as the trace has it (1 Dec): a tree's card
+		   taken whole printed its rectangle along every edge of its shadow. */
+		if (edge.y > 0.5) {
+			intersector<triangle_data, instancing> isect;
+			isect.assume_geometry_type(geometry_type::triangle);
+			for (int pass = 0; pass < 7; pass++) {
+				intersection_result<triangle_data, instancing> hit = isect.intersect(r, world, hull ? RAY_TRUE : RAY_GROUND);
+				if (hit.type == intersection_type::none) {
+					return float4(1.0, low.y, low.z, 1.0);
+				}
+				if (hit.instance_id == 0 && world_cut[hit.primitive_id] != 0 && pass < 6) {
+					uint p = hit.primitive_id * 3;
+					float2 bc = hit.triangle_barycentric_coord;
+					float2 uv = world_uv[p] * (1.0 - bc.x - bc.y) + world_uv[p + 1] * bc.x + world_uv[p + 2] * bc.y;
+					if (atlas.sample(samp, uv / ATLAS_PX, level(world_cut[hit.primitive_id] > 1 ? 2.0 : 0.0)).a < 0.5) {
+						r.min_distance = hit.distance + 1.0;
+						continue;
+					}
+				}
+				return float4(0.0, low.y, low.z, hit.instance_id > 0 ? 0.0 : 1.0);
+			}
+			return float4(1.0, low.y, low.z, 1.0);
+		}
 		intersector<instancing> isect;
 		isect.assume_geometry_type(geometry_type::triangle);
 		isect.accept_any_intersection(true);
@@ -6359,6 +6671,12 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		   SDR window, or the row off), y the most the result may reach (the
 		   display's live headroom). */
 		float4 wide;
+		/* FUN'S CARTOON LOOKS: x the ink's strength (0 none), y its reach in
+		   G-buffer texels, z the pastel lift, w how much of the ink's own
+		   blue-black is laid in (1). wide.w is its bands. toon2: x the rim of
+		   light inside a ship's silhouette (0 none), y 1 at night. */
+		float4 toon;
+		float4 toon2;
 	};
 
 	/* THE CIRCUIT'S GRADE (CINEMATIC 5), on the exposed scene before the
@@ -6738,22 +7056,76 @@ static const char *const MSL_BODY = MSL_SOURCE(
 	   adds nothing. Sprites and smoke are not in the G-buffer and keep the
 	   whole list. Read by normalised position, so the scene pass and the
 	   G-buffer need not be the same size. */
+	/* AND THE AIR IN FRONT OF IT (3 Dec): a second mask a tile, in the
+	   texture's g, for what is NOT in the G-buffer - smoke, spray, tree
+	   sprites - which walked every spot at every pixel. Each thread takes
+	   its own pixel's view ray from the eye to its surface (to the draw
+	   distance where there is none) and marks the spots whose reach and
+	   bounding cone that stretch of the ray passes through; a sprite pixel
+	   lies on that ray in front of that surface, so the tile's OR holds
+	   every spot that can light it. p: x tan(fovy/2), y the aspect, z the
+	   draw distance. c: the camera. */
+	static inline bool ray_cone(float3 o, float3 d, float3 p, float3 ax, float cs, thread float &t0, thread float &t1);
 	kernel void spot_tiles(
 		uint2 gid [[thread_position_in_grid]],
 		uint2 tg [[threadgroup_position_in_grid]],
 		uint li [[thread_index_in_threadgroup]],
 		texture2d<float> gbuf [[texture(0)]],
 		texture2d<uint, access::write> out [[texture(1)]],
-		constant point_lights &pl [[buffer(0)]]
+		constant point_lights &pl [[buffer(0)]],
+		constant float4 &p [[buffer(1)]],
+		constant float4 &c [[buffer(2)]],
+		constant float4x4 &inv_rot [[buffer(3)]]
 	) {
 		threadgroup atomic_uint tile_bits;
+		threadgroup atomic_uint tile_air;
 		if (li == 0u) {
 			atomic_store_explicit(&tile_bits, 0u, memory_order_relaxed);
+			atomic_store_explicit(&tile_air, 0u, memory_order_relaxed);
 		}
 		threadgroup_barrier(mem_flags::mem_threadgroup);
 		uint bits = 0u;
+		uint air = 0u;
 		if (gid.x < gbuf.get_width() && gid.y < gbuf.get_height()) {
 			float4 g = gbuf.read(gid);
+			{
+				float2 uv = (float2(gid) + 0.5) / float2(gbuf.get_width(), gbuf.get_height());
+				float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+				float3 d = normalize((inv_rot * float4(ndc.x * p.y * p.x, ndc.y * p.x, -1.0, 0.0)).xyz);
+				float tmax = p.z;
+				if (g.w > -1.5) {
+					float3 s = g.xyz - c.xyz;
+					tmax = length(s) + 140.0;
+					d = s / max(tmax - 140.0, 1.0);
+				}
+				int n = min(int(pl.info.y), 32);
+				for (int i = 0; i < n; i++) {
+					float3 lp = pl.spos[i].xyz;
+					float R = pl.spos[i].w * 1.02 + 70.0;
+					float3 delta = lp - c.xyz;
+					float tc = dot(delta, d);
+					float D2 = dot(delta, delta) - tc * tc;
+					if (D2 >= R * R) {
+						continue;
+					}
+					float h = sqrt(R * R - D2);
+					float a0 = max(0.0, tc - h), a1 = min(tmax, tc + h);
+					if (a1 <= a0) {
+						continue;
+					}
+					/* Within a metre of the lamp the cone means nothing. */
+					if (D2 > 19600.0) {
+						float k0, k1;
+						if (!ray_cone(c.xyz, d, lp, pl.sdir[i].xyz, max(pl.sdir[i].w - 0.05, 0.02), k0, k1) || k1 <= a0 || k0 >= a1) {
+							continue;
+						}
+					}
+					air |= 1u << uint(i);
+				}
+				if (p.w > 0.5) {
+					air = 0xffffffffu;
+				}
+			}
 			if (g.w > -1.5) {
 				int n = min(int(pl.info.y), 32);
 				for (int i = 0; i < n; i++) {
@@ -6775,9 +7147,12 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		if (bits != 0u) {
 			atomic_fetch_or_explicit(&tile_bits, bits, memory_order_relaxed);
 		}
+		if (air != 0u) {
+			atomic_fetch_or_explicit(&tile_air, air, memory_order_relaxed);
+		}
 		threadgroup_barrier(mem_flags::mem_threadgroup);
 		if (li == 0u && tg.x < out.get_width() && tg.y < out.get_height()) {
-			out.write(uint4(atomic_load_explicit(&tile_bits, memory_order_relaxed)), tg);
+			out.write(uint4(atomic_load_explicit(&tile_bits, memory_order_relaxed), atomic_load_explicit(&tile_air, memory_order_relaxed), 0u, 0u), tg);
 		}
 	}
 
@@ -7297,6 +7672,79 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			}
 		}
 		dst.write(c, gid);
+	}
+
+	/* THE DENOISED UPSCALER'S INPUTS (RT_DENOISE.md step 0): normals from
+	   the G-buffer's positions (the nearer neighbour on each axis, so an edge
+	   does not tilt them), turned to face the camera; the albedo from the
+	   colour itself or a flat grey; constant roughness and specular albedo;
+	   and the strength mask, 1 leaving a pixel to the upscale alone. */
+	kernel void dn_inputs(
+		texture2d<float, access::read> gb [[texture(0)]],
+		texture2d<float, access::read> col [[texture(1)]],
+		texture2d<float, access::write> nrm [[texture(2)]],
+		texture2d<float, access::write> alb [[texture(3)]],
+		texture2d<float, access::write> spec [[texture(4)]],
+		texture2d<float, access::write> rough [[texture(5)]],
+		texture2d<float, access::write> mask [[texture(6)]],
+		constant float4 &p [[buffer(0)]],
+		constant float4 &cam [[buffer(1)]],
+		constant float4x4 &view [[buffer(2)]],
+		uint2 gid [[thread_position_in_grid]])
+	{
+		int w = int(nrm.get_width()), h = int(nrm.get_height());
+		if (int(gid.x) >= w || int(gid.y) >= h) {
+			return;
+		}
+		int2 q = int2(gid);
+		float3 n = float3(0.0, -1.0, 0.0);
+		float4 g = gb.read(gid);
+		if (p.z > 0.5 && g.w > -1.5) {
+			float3 c0 = g.xyz;
+			float3 dx = float3(0.0), dy = float3(0.0);
+			float bx = 1e30, by = 1e30;
+			const int2 ox[2] = { int2(1, 0), int2(-1, 0) };
+			const int2 oy[2] = { int2(0, 1), int2(0, -1) };
+			for (int k = 0; k < 2; k++) {
+				int2 a = clamp(q + ox[k], int2(0), int2(w - 1, h - 1));
+				float4 ga = gb.read(uint2(a));
+				if (ga.w > -1.5) {
+					float3 d = (ga.xyz - c0) * float(ox[k].x);
+					float l = dot(d, d);
+					if (l > 0.0 && l < bx) {
+						bx = l;
+						dx = d;
+					}
+				}
+				int2 b = clamp(q + oy[k], int2(0), int2(w - 1, h - 1));
+				float4 gbb = gb.read(uint2(b));
+				if (gbb.w > -1.5) {
+					float3 d = (gbb.xyz - c0) * float(oy[k].y);
+					float l = dot(d, d);
+					if (l > 0.0 && l < by) {
+						by = l;
+						dy = d;
+					}
+				}
+			}
+			float3 cr = cross(dx, dy);
+			if (dot(cr, cr) > 1e-12) {
+				n = normalize(cr);
+				if (dot(n, cam.xyz - c0) < 0.0) {
+					n = -n;
+				}
+			}
+		}
+		if (cam.w > 0.5) {
+			n = normalize((view * float4(n, 0.0)).xyz);
+		}
+		nrm.write(float4(n, 0.0), gid);
+		float3 c = max(col.read(gid).rgb, float3(0.0)) * p.y;
+		float3 a = p.w > 0.5 ? c / (1.0 + c) : float3(0.5);
+		alb.write(float4(clamp(a, 0.0, 1.0), 1.0), gid);
+		spec.write(float4(0.04, 0.04, 0.04, 1.0), gid);
+		rough.write(float4(0.5), gid);
+		mask.write(float4(p.x), gid);
 	}
 
 	kernel void mist_add(
@@ -8032,6 +8480,103 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		return fxaa_core(t, s, in.uv, max(k, 1e-6), subpix);
 	}
 
+	/* FUN'S CARTOON INK (tonemap_fs): how much of an edge there is at one
+	   G-buffer texel. A dark line where the scene's surfaces part - a
+	   silhouette, or a crease between faces turned differently to the light -
+	   found in the shadow prepass's G-buffer (xyz a surface point, w its
+	   cosine to the sun, 10 more on a hull, -2 where there is no surface). One
+	   over the distance is linear across a flat surface on screen, so its
+	   SECOND difference is nothing on a road however steeply it is seen and
+	   large where a nearer thing ends: a first difference inks every row of a
+	   road near the horizon. Faded out with distance, where a line is thinner
+	   than a pixel and only crawls. */
+	static inline float toon_edge(texture2d<float> gbuf, int2 p, int r, float3 eye) {
+		int2 gsz = int2(gbuf.get_width(), gbuf.get_height());
+		p = clamp(p, int2(0), gsz - 1);
+		float z[5];
+		float nl[5];
+		float hull[5];
+		const int2 off[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+		for (int i = 0; i < 5; i++) {
+			float4 gi = gbuf.read(uint2(i == 0 ? p : clamp(p + off[i - 1] * r, int2(0), gsz - 1)));
+			bool surf = gi.w > -1.5;
+			z[i] = surf ? 1.0 / max(length(gi.xyz - eye), 1.0) : 0.0;
+			hull[i] = gi.w > 5.0 ? 1.0 : 0.0;
+			nl[i] = surf ? (gi.w > 5.0 ? gi.w - 10.0 : gi.w) : 0.0;
+		}
+		float zm = max(max(z[0], z[1]), max(max(z[2], z[3]), z[4]));
+		if (zm <= 0.0) {
+			return 0.0;
+		}
+		float sx = abs(z[1] + z[2] - 2.0 * z[0]) / zm;
+		float sy = abs(z[3] + z[4] - 2.0 * z[0]) / zm;
+		float edge = smoothstep(0.010, 0.040, max(sx, sy));
+		/* A crease: neighbours at the same depth, lit differently. */
+		float cx = abs(nl[1] - nl[2]), cy = abs(nl[3] - nl[4]);
+		edge = max(edge, 0.6 * smoothstep(0.28, 0.55, max(cx, cy)) * (1.0 - smoothstep(0.006, 0.012, max(sx, sy))));
+		/* A hull against what is behind it, however close. */
+		edge = max(edge, abs(hull[1] - hull[2]) + abs(hull[3] - hull[4]) > 0.5 ? 1.0 : 0.0);
+		return edge;
+	}
+
+	/* One G-buffer texel for the ink, as toon_edge, and which side of the edge
+	   it is on. A texel NEARER than the straight line through its neighbours
+	   (the second difference negative) is on the near side - the surface
+	   whose own triangle edge IS the silhouette; one behind it is the
+	   background, whose triangle edges say nothing about where the nearer
+	   thing ends. A crease with no depth step counts on both sides (the crease
+	   is a triangle edge of each), a hull's edge on the hull. far is the way
+	   to the farther side (zero for a crease, a peak or a hull). */
+	static inline float toon_probe(texture2d<float> gbuf, int2 p, int r, float3 eye,
+	                               thread bool &nearside, thread float2 &far) {
+		int2 gsz = int2(gbuf.get_width(), gbuf.get_height());
+		p = clamp(p, int2(0), gsz - 1);
+		float z[5];
+		float nl[5];
+		float hull[5];
+		const int2 off[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+		for (int i = 0; i < 5; i++) {
+			float4 gi = gbuf.read(uint2(i == 0 ? p : clamp(p + off[i - 1] * r, int2(0), gsz - 1)));
+			bool surf = gi.w > -1.5;
+			z[i] = surf ? 1.0 / max(length(gi.xyz - eye), 1.0) : 0.0;
+			hull[i] = gi.w > 5.0 ? 1.0 : 0.0;
+			nl[i] = surf ? (gi.w > 5.0 ? gi.w - 10.0 : gi.w) : 0.0;
+		}
+		nearside = false;
+		far = float2(0.0);
+		float zm = max(max(z[0], z[1]), max(max(z[2], z[3]), z[4]));
+		if (zm <= 0.0 || z[0] <= 0.0) {
+			return 0.0;
+		}
+		float dx = z[1] + z[2] - 2.0 * z[0], dy = z[3] + z[4] - 2.0 * z[0];
+		float sx = abs(dx) / zm, sy = abs(dy) / zm;
+		float step_e = smoothstep(0.010, 0.040, max(sx, sy));
+		float cx = abs(nl[1] - nl[2]), cy = abs(nl[3] - nl[4]);
+		float crease = 0.6 * smoothstep(0.28, 0.55, max(cx, cy)) * (1.0 - smoothstep(0.006, 0.012, max(sx, sy)));
+		bool hull_e = abs(hull[1] - hull[2]) + abs(hull[3] - hull[4]) > 0.5;
+		float edge = max(max(step_e, crease), hull_e ? 1.0 : 0.0);
+		if (hull_e) {
+			nearside = hull[0] > 0.5;
+		}
+		else if (step_e > crease) {
+			nearside = (sx > sy ? dx : dy) < 0.0;
+			far = float2(z[1] - z[2], z[3] - z[4]);
+			float fl = length(far);
+			far = fl > 1e-9 ? far / fl : float2(0.0);
+		}
+		else {
+			nearside = true;
+		}
+		return edge;
+	}
+
+	/* The ink's fade with distance, at one G-buffer texel: gone by 375 m. */
+	static inline float toon_fade(texture2d<float> gbuf, int2 p, float3 eye) {
+		int2 gsz = int2(gbuf.get_width(), gbuf.get_height());
+		float4 g0 = gbuf.read(uint2(clamp(p, int2(0), gsz - 1)));
+		return g0.w > -1.5 ? saturate(1.25 - length(g0.xyz - eye) / 42000.0) : 1.0;
+	}
+
 	fragment float4 tonemap_fs(
 		blit_out in [[stage_in]],
 		texture2d<float> src [[texture(0)]],
@@ -8042,7 +8587,8 @@ static const char *const MSL_BODY = MSL_SOURCE(
 		constant grade_uniforms &u [[buffer(1)]],
 		texture2d<float> vgbuf [[texture(4)]],
 		texture2d<float> vnoise [[texture(5)]],
-		constant float4 *vh [[buffer(2)]]
+		constant float4 *vh [[buffer(2)]],
+		texture2d<float> vedge [[texture(6)]]
 	) {
 		bool cine = u.c.x > 0.5;
 		float3 c;
@@ -8209,6 +8755,150 @@ static const char *const MSL_BODY = MSL_SOURCE(
 			/* Sign-preserving where the colour is wide: extended sRGB mirrors
 			   the curve below 0. */
 			float3 v = wide ? sign(c) * linear_to_srgb(abs(c)) : linear_to_srgb(c);
+			/* FUN'S CARTOON LOOK, version 0 (FUN_MODE.md 4.6): the picture's
+			   brightness - its brightest channel, so a colour keeps its hue -
+			   stepped into floor(wide.w) bands in display values, each step
+			   eased over a third of a band so it does not crawl, and mixed in
+			   by twice the fraction. Below SDR white only: an HDR window's
+			   highlights are left alone. */
+			if (u.wide.w >= 2.0) {
+				float n = floor(u.wide.w);
+				float k = saturate(fract(u.wide.w) * 2.0);
+				float m = max(v.r, max(v.g, v.b));
+				if (m > 0.004 && m < 1.0) {
+					float x = m * n;
+					float q = (floor(x) + smoothstep(0.34, 0.66, fract(x))) / n;
+					v = mix(v, v * (q / m), k);
+				}
+			}
+			/* PASTEL: the picture lifted toward white, so nothing is dark. */
+			if (u.toon.z > 0.0) {
+				v = select(v, mix(v, float3(1.0), u.toon.z), v < 1.0);
+			}
+			/* INK (the COMIC look): a dark line where the scene's surfaces
+			   part - a silhouette, or a crease between faces turned
+			   differently to the light - found in the shadow prepass's
+			   G-buffer (xyz a surface point, w its cosine to the sun, 10 more
+			   on a hull, -2 where there is no surface). One over the distance
+			   is linear across a flat surface on screen, so its SECOND
+			   difference is nothing on a road however steeply it is seen and
+			   large where a nearer thing ends: a first difference inks every
+			   row of a road near the horizon. Faded out with distance, where
+			   a line is thinner than a pixel and only crawls. */
+			if (u.toon.x > 0.0 && vh[1].w > 0.5) {
+				/* SMOOTH LINES (the author, 29 Nov: "need smoother lines for ink, and
+				   not such a heavy obscuring black"). The edge is worked out at
+				   the four G-buffer texels round the pixel and blended between
+				   them, so a line is a soft ramp a texel or two wide at any
+				   output size, where one nearest texel gave a hard staircase;
+				   and the ink DARKENS what is under it by its strength, toward
+				   a deep blue-black, where it used to paint black. */
+				float2 gsz = float2(vgbuf.get_width(), vgbuf.get_height());
+				/* The reach is in OUTPUT pixels, so a line is as wide on a
+				   smaller G-buffer (the spatial upscale's) as at native size. */
+				int r = max(int(u.toon.y * gsz.x * abs(dfdx(in.uv.x)) + 0.5), 1);
+				/* ANTIALIASED (the author, 30 Nov: "the ink lines appear quite
+				   pixellated"). The edge found at each G-buffer texel follows
+				   that texel grid, and under the spatial upscale a texel is two
+				   output pixels: four texels blended bilinearly still left the
+				   grid's staircase. Now a QUADRATIC B-SPLINE over the 3x3
+				   texels round the pixel - smooth in value and slope, so the
+				   steps melt into the line - at nine edge tests a pixel, on
+				   FUN's CARTOON frames only. */
+				float2 gp = in.uv * gsz - 0.5;
+				int2 pc = int2(floor(gp + 0.5));
+				float2 t = gp - float2(pc) + 0.5;
+				float3 wx = float3(0.5 * (1.0 - t.x) * (1.0 - t.x), 0.75 - (t.x - 0.5) * (t.x - 0.5), 0.5 * t.x * t.x);
+				float3 wy = float3(0.5 * (1.0 - t.y) * (1.0 - t.y), 0.75 - (t.y - 0.5) * (t.y - 0.5), 0.5 * t.y * t.y);
+				/* DRAWN ON THE TRUE EDGE (the author, 30 Nov: "Look at the ship
+				   marker roundels, they are smooth. The track edge ink line is
+				   jaggy/stepped"). Filtering the G-buffer cannot do it: which
+				   texels hold an edge is itself a staircase, and any blur of a
+				   staircase - the spline, then a threshold of it - still steps,
+				   only rounder. So the G-buffer pass records, for every pixel,
+				   the way and the distance to the nearest edge of its own
+				   triangle (gbuffer_fs), and a texel on the NEAR side of an
+				   edge (toon_probe) says exactly where the line is: the ink is
+				   the distance from this output pixel to that line, drawn a
+				   line's width with one pixel of antialiasing - the way the
+				   markers' discs are. A record that does not fit - further than
+				   a texel and a bit, or turned away from the farther side (a
+				   cut-out leaf's edge, or a small triangle's other edge) -
+				   falls back to the thresholded field below, which is what it
+				   was. */
+				float px = max(gsz.x * abs(dfdx(in.uv.x)), 1e-4);   /* G-buffer texels an output pixel */
+				float2 P = in.uv * gsz;
+				float hw = 0.45 * u.toon.y;
+				float geo = 0.0;
+				float edge = 0.0;
+				for (int j = 0; j < 3; j++) {
+					for (int i = 0; i < 3; i++) {
+						int2 tp = clamp(pc + int2(i - 1, j - 1), int2(0), int2(gsz) - 1);
+						bool nearside;
+						float2 fd;
+						float e = toon_probe(vgbuf, tp, r, vh[1].xyz, nearside, fd);
+						if (e < 0.02 || !nearside) {
+							continue;
+						}
+						float4 er = vedge.read(uint2(tp));
+						bool ok = vh[1].w < 1.5 && er.w > 0.5 && er.z < 1.35 && (dot(fd, fd) < 0.25 || dot(er.xy, fd) > 0.35);
+						if (ok) {
+							/* The texel's foot on its edge, and how far along the
+							   edge this pixel is from it: each texel draws only
+							   the stretch of line beside it (its neighbours
+							   draw on), so a line stops at its corner rather
+							   than running on past it. A weak flag - a fold so
+							   slight the field ignored it - draws nothing. */
+							float2 foot = float2(tp) + 0.5 + er.xy * er.z;
+							float2 dP = P - foot;
+							float sg = dot(dP, er.xy);
+							float along = length(dP - er.xy * sg);
+							float sd = sg / px;
+							float strength = saturate((e - 0.2) / 0.4) * saturate(e / 0.75);
+							geo = max(geo, saturate(hw + 0.5 - abs(sd)) * (1.0 - smoothstep(1.2, 1.8, along)) * strength);
+						}
+						else {
+							edge += wx[i] * wy[j] * e;
+						}
+					}
+				}
+				/* The fallback: the near-side texels with no edge record, as a
+				   field drawn like a font's outline - its threshold where the
+				   field crosses 0.3, one pixel of antialiasing by its own
+				   derivative. */
+				float aw = max(fwidth(edge) * 0.75, 1e-4);
+				float cover = max(geo, smoothstep(0.30 - aw, 0.30 + aw, edge) * saturate(edge / 0.6));
+				float fade = toon_fade(vgbuf, int2(gp + 0.5), vh[1].xyz);
+				float k = saturate(u.toon.x * cover * fade);
+				float3 inked = v * (1.0 - k) + float3(0.02, 0.025, 0.06) * k * u.toon.w;
+				v = select(v, inked, v < 1.5);
+			}
+			/* A RIM OF LIGHT inside a ship's silhouette (FUN's CARTOON looks):
+			   on a hull pixel, how much of a ring round it is NOT hull says
+			   how near the edge it is, and that much light is laid over it -
+			   a screen blend, so it brightens without clipping. Warm by day,
+			   cool by moonlight. Two rings, so it ramps. */
+			if (u.toon2.x > 0.0 && vh[1].w > 0.5) {
+				float2 gsz = float2(vgbuf.get_width(), vgbuf.get_height());
+				int2 gmax = int2(gsz) - 1;
+				int2 p = clamp(int2(in.uv * gsz), int2(0), gmax);
+				if (vgbuf.read(uint2(p)).w > 5.0) {
+					float px = gsz.x * abs(dfdx(in.uv.x));   /* G-buffer texels an output pixel */
+					const float2 ring[8] = { float2(1, 0), float2(0.707, 0.707), float2(0, 1), float2(-0.707, 0.707),
+					                         float2(-1, 0), float2(-0.707, -0.707), float2(0, -1), float2(0.707, -0.707) };
+					float open = 0.0;
+					for (int i = 0; i < 8; i++) {
+						float4 a = vgbuf.read(uint2(clamp(p + int2(ring[i] * 6.0 * px), int2(0), gmax)));
+						float4 b = vgbuf.read(uint2(clamp(p + int2(ring[i] * 3.0 * px), int2(0), gmax)));
+						/* The side toward the sky counts for more: the light is above. */
+						float wgt = 1.0 - 0.45 * ring[i].y;
+						open += wgt * ((a.w > 5.0 ? 0.0 : 0.6) + (b.w > 5.0 ? 0.0 : 0.4));
+					}
+					float rim = saturate(open / 8.0) * u.toon2.x;
+					float3 light = u.toon2.y > 0.5 ? float3(0.75, 0.88, 1.0) : float3(1.0, 0.96, 0.82);
+					v = select(v, v + (light - v * light) * saturate(rim), v < 1.5);
+				}
+			}
 			uint2 px = uint2(in.position.xy);
 			float3 h = pcg3d_unit(uint3(px, uint(u.c.y)));
 			/* GRAIN, in display space, strongest in the mid-tones and

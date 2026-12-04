@@ -5691,6 +5691,242 @@ static bool track_smooth = true;
 
 static bool track_debug = false;
 
+// FUN's CARTOON ROAD (FUN_TRACK_SURFACE.md sessions 1-2; the author's picks, 30 Nov).
+// Under the CARTOON look the track is drawn in two passes, so the shader knows
+// which is which with two state changes a frame rather than one a face:
+// the road's own faces (class 1: a flat deck in the circuit's colour, its
+// markings in two tones, chevrons before the bends), then the faces beside
+// them (class 2), whose drawn copies carry the KERB's coordinates in their
+// vertex colours - how far along the section (r), how many stripes it holds
+// (g, always even so the colours run on across sections), the height above
+// the road (b) - and are painted as stripes up to a metre above the road.
+static int track_face_pass = 0;      // 0 every face, 1 the road's, 2 the rest
+#define TOON_STRIPE_M 2.4f
+#define TOON_ARROWS_MAX 96
+typedef struct { vec3_t c, along, toward; float size; int section; } toon_arrow_t;
+static toon_arrow_t toon_arrows[TOON_ARROWS_MAX];
+static int toon_arrows_len = 0;
+static const void *toon_arrows_for = NULL;
+static int toon_arrows_count_for = -1;
+
+static bool track_toon_on(void) {
+	static int v = -1;
+	if (v < 0) {
+		v = autopilot_fun_number("WIPEOUT_FUN_ROAD", 1.0f) > 0.0f;
+	}
+	return v && content_fun_cartoon() && !render_vector_look();
+}
+
+// The kerb's coordinates into a drawn face's vertex colours (stored at half,
+// as the 1995 colours are: 127 is 1). The two corners furthest back along the
+// road are the face's front edge, the other two its back. Only a BARRIER: a
+// face sloped more than 20 degrees from the road, starting at the road and
+// no taller than TOON_KERB_TALL - a tunnel's wall lost its baked colour and
+// went pale, and the flat faces round a grid were striped into a chequer
+// (the first captures). Such a face keeps its own colours. An encoded face's
+// alpha is 254, which is how the shader knows it.
+#define TOON_KERB_TALL (4.5f * 140.0f)
+static void track_toon_kerb(const section_t *section, const track_face_t *face, tris_t *t0, tris_t *t1) {
+	const section_t *nx = section->next ? section->next : section;
+	vec3_t along = vec3_sub(nx->center, section->center);
+	float al = vec3_len(along);
+	along = al > 1e-3f ? vec3_mulf(along, 1.0f / al) : vec3(0, 0, 1);
+	const track_face_t *base = track_section_get_base_face((section_t *)section);
+	vec3_t corner[4] = { face->tris[0].vertices[0].pos, face->tris[0].vertices[1].pos, face->tris[0].vertices[2].pos, face->tris[1].vertices[0].pos };
+	float pr[4];
+	for (int i = 0; i < 4; i++) {
+		pr[i] = vec3_dot(corner[i], along);
+	}
+	// Rank the projections: the two smallest are the front.
+	float sorted[4] = { pr[0], pr[1], pr[2], pr[3] };
+	for (int i = 0; i < 4; i++) {
+		for (int j = i + 1; j < 4; j++) {
+			if (sorted[j] < sorted[i]) { float tmp = sorted[i]; sorted[i] = sorted[j]; sorted[j] = tmp; }
+		}
+	}
+	float front = (sorted[0] + sorted[1]) * 0.5f, back = (sorted[2] + sorted[3]) * 0.5f;
+	float len = fmaxf(back - front, 1.0f);
+	int count = 2 * max(1, (int)roundf(len / (2.0f * TOON_STRIPE_M * 140.0f)));
+	uint8_t tv[4], hv[4];
+	float hmin = 1e30f, hmax = 0.0f;
+	for (int i = 0; i < 4; i++) {
+		tv[i] = pr[i] > sorted[1] + 1e-3f ? 127 : 0;
+		float h = fabsf(vec3_dot(vec3_sub(corner[i], base->tris[0].vertices[0].pos), base->normal));
+		hmin = fminf(hmin, h);
+		hmax = fmaxf(hmax, h);
+		hv[i] = (uint8_t)clamp(h / (3.0f * 140.0f) * 127.0f, 0.0f, 127.0f);
+	}
+	if (fabsf(vec3_dot(face->normal, base->normal)) > 0.94f || hmin > 0.6f * 140.0f || hmax > TOON_KERB_TALL) {
+		return;
+	}
+	uint8_t g = (uint8_t)clamp(count / 2, 1, 255);
+	// Corners 0-1-2 and 3-0-2 (track_load_faces).
+	int map0[3] = { 0, 1, 2 }, map1[3] = { 3, 0, 2 };
+	for (int k = 0; k < 3; k++) {
+		t0->vertices[k].color = rgba(tv[map0[k]], g, hv[map0[k]], 254);
+		t1->vertices[k].color = rgba(tv[map1[k]], g, hv[map1[k]], 254);
+	}
+}
+
+static bool track_toon_section_ok(const section_t *s) {
+	if (!s || flags_any(s->flags, SECTION_JUMP | SECTION_JUNCTION | SECTION_JUNCTION_START | SECTION_JUNCTION_END)) {
+		return false;
+	}
+	const track_face_t *f = g.track.faces + s->face_start;
+	for (int i = 0; i < s->face_count; i++, f++) {
+		if (flags_any(f->flags, FACE_BOOST | FACE_PICKUP_LEFT | FACE_PICKUP_RIGHT | FACE_PICKUP_ACTIVE | FACE_START_GRID) || f->pit) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static float track_toon_heading(const section_t *s) {
+	const section_t *nx = s->next ? s->next : s;
+	return atan2f(nx->center.z - s->center.z, nx->center.x - s->center.x);
+}
+
+// Where the chevrons go: four sections before each bend whose heading turns
+// more than TOON_TURN over the next six, on the main line, never over a pad,
+// a jump, a junction or the grid, at least ten sections apart.
+#define TOON_TURN 0.42f
+static void track_toon_arrows_build(void) {
+	toon_arrows_len = 0;
+	int n = g.track.section_count;
+	if (n < 20) {
+		return;
+	}
+	section_t *s = &g.track.sections[0];
+	int last = -1000, step = 0;
+	float prev_turn = 0.0f;
+	for (int i = 0; i < n && toon_arrows_len < TOON_ARROWS_MAX; i++, step++) {
+		section_t *a = s;
+		for (int k = 0; k < 6 && a->next; k++) {
+			a = a->next;
+		}
+		float d = track_toon_heading(a) - track_toon_heading(s);
+		while (d > (float)M_PI) d -= 2.0f * (float)M_PI;
+		while (d < -(float)M_PI) d += 2.0f * (float)M_PI;
+		if (fabsf(d) > TOON_TURN && fabsf(prev_turn) <= TOON_TURN && step - last >= 10) {
+			section_t *at = s;
+			for (int k = 0; k < 4 && at->prev; k++) {
+				at = at->prev;
+			}
+			if (track_toon_section_ok(at) && track_toon_section_ok(at->prev) && track_toon_section_ok(at->next)) {
+				// The road's middle and width from its own faces.
+				vec3_t c = vec3(0, 0, 0);
+				int cn = 0;
+				const track_face_t *f = g.track.faces + at->face_start;
+				const track_face_t *base = track_section_get_base_face(at);
+				for (int fi = 0; fi < at->face_count; fi++, f++) {
+					if (flags_is(f->flags, FACE_TRACK_BASE)) {
+						for (int t = 0; t < 2; t++) {
+							for (int v = 0; v < 3; v++) {
+								c = vec3_add(c, f->tris[t].vertices[v].pos);
+								cn++;
+							}
+						}
+					}
+				}
+				c = vec3_mulf(c, 1.0f / (float)max(cn, 1));
+				vec3_t along = vec3_sub((at->next ? at->next : at)->center, at->center);
+				along = vec3_normalize(along);
+				vec3_t side = vec3_cross(base->normal, along);
+				float sl = vec3_len(side);
+				side = sl > 1e-3f ? vec3_mulf(side, 1.0f / sl) : vec3(1, 0, 0);
+				float half = 0.0f;
+				f = g.track.faces + at->face_start;
+				for (int fi = 0; fi < at->face_count; fi++, f++) {
+					if (flags_is(f->flags, FACE_TRACK_BASE)) {
+						for (int t = 0; t < 2; t++) {
+							for (int v = 0; v < 3; v++) {
+								half = fmaxf(half, fabsf(vec3_dot(vec3_sub(f->tris[t].vertices[v].pos, c), side)));
+							}
+						}
+					}
+				}
+				// Toward where the road goes: the side of the road the bend turns to.
+				section_t *ahead = at;
+				for (int k = 0; k < 12 && ahead->next; k++) {
+					ahead = ahead->next;
+				}
+				if (vec3_dot(vec3_sub(ahead->center, at->center), side) < 0.0f) {
+					side = vec3_mulf(side, -1.0f);
+				}
+				if (half > 2.0f * 140.0f) {
+					toon_arrows[toon_arrows_len++] = (toon_arrow_t){ .c = c, .along = along, .toward = side, .size = (2.0f * half) / 4.2f, .section = (int)(at - g.track.sections) };
+					last = step;
+				}
+			}
+		}
+		prev_turn = d;
+		if (!s->next) {
+			break;
+		}
+		s = s->next;
+	}
+	if (autopilot_trail_debug()) {
+		printf("toon: %d arrows painted before the bends\n", toon_arrows_len);
+	}
+}
+
+// The twelve nearest the camera (within 450 m), to the renderer, once a frame.
+static void track_toon_arrows_frame(vec3_t cam_pos) {
+	if (toon_arrows_for != (const void *)g.track.sections || toon_arrows_count_for != g.track.section_count) {
+		toon_arrows_for = g.track.sections;
+		toon_arrows_count_for = g.track.section_count;
+		track_toon_arrows_build();
+	}
+	float out[12 * 10];
+	float dist[12];
+	int count = 0;
+	for (int i = 0; i < toon_arrows_len; i++) {
+		float d = vec3_len(vec3_sub(toon_arrows[i].c, cam_pos));
+		if (d > 450.0f * 140.0f) {
+			continue;
+		}
+		int slot = count < 12 ? count++ : -1;
+		if (slot < 0) {
+			int worst = 0;
+			for (int k = 1; k < 12; k++) {
+				if (dist[k] > dist[worst]) worst = k;
+			}
+			if (dist[worst] <= d) {
+				continue;
+			}
+			slot = worst;
+		}
+		dist[slot] = d;
+		const toon_arrow_t *a = &toon_arrows[i];
+		float *o = out + slot * 10;
+		o[0] = a->c.x; o[1] = a->c.y; o[2] = a->c.z; o[3] = a->size;
+		o[4] = a->along.x; o[5] = a->along.y; o[6] = a->along.z;
+		o[7] = a->toward.x; o[8] = a->toward.y; o[9] = a->toward.z;
+	}
+	render_set_cartoon_arrows(out, count);
+	// WIPEOUT_TRAIL_DEBUG: the nearest arrow ahead, at each shot's frame and
+	// once a second, so a capture can be chosen with one in view.
+	if (autopilot_trail_debug()) {
+		static double said = -10.0;
+		double now = system_time();
+		if (now - said >= 0.5 || now < said) {
+			said = now;
+			camera_t *cam = &g.camera;
+			vec3_t fwd = camera_forward(cam);
+			float bd = 1e30f;
+			int bi = -1;
+			for (int i = 0; i < toon_arrows_len; i++) {
+				vec3_t d = vec3_sub(toon_arrows[i].c, cam_pos);
+				float l = vec3_len(d);
+				if (vec3_dot(d, fwd) > 0.0f && l < bd) { bd = l; bi = i; }
+			}
+			if (bi >= 0) {
+				printf("toon: arrow at section %d is %.0f m ahead\n", toon_arrows[bi].section, bd / 140.0f);
+			}
+		}
+	}
+}
+
 // RAINBOW++'s MUSIC ON THE TRACK (RAINBOW_PLUS_PLUS.md Stage 3). Set up once a
 // track_draw: whether it is on, the music being heard, and how far ahead of the
 // player each section is (the ladder's rungs), stamped so the table is never
@@ -5893,6 +6129,10 @@ void track_draw_section(section_t *section) {
 	bool vector_on = render_vector_look();
 	
 	for (uint32_t j = 0; j < face_count; j++) {
+		if (track_face_pass != 0 && (flags_is(face->flags, FACE_TRACK_BASE) ? 1 : 2) != track_face_pass) {
+			face++;
+			continue;
+		}
 		uint16_t tex_index = texture_from_list(g.track.textures, face->texture);
 		if (track_push_normals) {
 			// The 1995 track data carries a normal per face, and MEASURED it is
@@ -5926,6 +6166,21 @@ void track_draw_section(section_t *section) {
 				for (int k = 0; k < 3; k++) {
 					t0.vertices[k].color = rgba(255, 0, 255, 255);
 					t1.vertices[k].color = rgba(255, 0, 255, 255);
+				}
+			}
+			if (track_face_pass == 2 && !track_debug) {
+				track_toon_kerb(section, face, &t0, &t1);
+			}
+			// The grid and the pads keep their painting on the cartoon deck
+			// (the author: the markings stay): alpha 253 tells the shader.
+			if (track_face_pass == 1 && !track_debug && flags_any(face->flags, FACE_START_GRID | FACE_BOOST | FACE_PICKUP_LEFT | FACE_PICKUP_RIGHT | FACE_PICKUP_ACTIVE)) {
+				// A LIVE PAD is 252 (the author, 30 Nov: the pads "washed out"): its
+				// marking is a dark panel, so the glow drawn over it is the
+				// pad's colour, not a white tile made whiter.
+				uint8_t mark = flags_any(face->flags, FACE_BOOST | FACE_PICKUP_ACTIVE) ? 252 : 253;
+				for (int k = 0; k < 3; k++) {
+					t0.vertices[k].color.a = mark;
+					t1.vertices[k].color.a = mark;
 				}
 			}
 			if (bumped) {
@@ -6088,6 +6343,13 @@ void track_draw(camera_t *camera) {
 	float far = nearest ? render_draw_distance() : RENDER_FADEOUT_FAR;
 	track_debug = getenv("WIPEOUT_TRACK_DEBUG") && atoi(getenv("WIPEOUT_TRACK_DEBUG")) != 0;
 	track_rpp_frame();
+	bool toon = track_push_normals && track_toon_on();
+	if (toon) {
+		track_toon_arrows_frame(cam_pos);
+	}
+	for (int pass = toon ? 1 : 0; pass <= (toon ? 2 : 0); pass++) {
+	track_face_pass = pass;
+	render_set_track_class(pass);
 	for(int32_t i = 0; i < g.track.section_count; i++) {
 		section_t *s = &g.track.sections[i];
 		vec3_t diff = vec3_sub(cam_pos, s->center);
@@ -6103,10 +6365,13 @@ void track_draw(camera_t *camera) {
 		else if (track_debug && dist_sq < 7000.0f * 7000.0f) {
 			printf("track: section %d culled %.1f m from the camera (cam_dot %.0f radius %.0f)\n", i, sqrtf(dist_sq) / 140.0f, cam_dot, s->radius);
 		}
-		if (track_debug && dist_sq < 3500.0f * 3500.0f) {
+		if (track_debug && dist_sq < 3500.0f * 3500.0f && pass <= 1) {
 			printf("track: section %d within 25 m: faces %d-%d at (%.0f %.0f %.0f)\n", i, s->face_start, s->face_start + s->face_count - 1, s->center.x, s->center.y, s->center.z);
 		}
 	}
+	}
+	track_face_pass = 0;
+	render_set_track_class(0);
 	track_draw_pit_glow();
 }
 

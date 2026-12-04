@@ -66,6 +66,8 @@ static void synth_dump_wav(const char *dir, const char *name, const int16_t *dat
 static void sfx_source_swap(sfx_source_t slot, sfx_data_t data);
 static void sfx_load_thunder(void);
 static void sfx_synth_jungle(void);
+static void sfx_synth_fun_alert(void);
+static void sfx_synth_fun_set(void);
 static float synth_noise(void);
 static void synth_store(int16_t *out, float *buf, uint32_t n, float peak);
 
@@ -149,6 +151,8 @@ void sfx_load(void) {
 	num_sources = SFX_SOURCES_COUNT;
 	sfx_load_thunder();
 	sfx_synth_jungle();
+	sfx_synth_fun_alert();
+	sfx_synth_fun_set();
 
 	platform_set_audio_mix_cb(sfx_stero_mix);
 }
@@ -570,6 +574,202 @@ static void sfx_synth_jungle(void) {
 	const char *dump = getenv("WIPEOUT_SFX_DUMP");
 	if (dump) {
 		synth_dump_wav(dump, "jungle.wav", out, n);
+	}
+}
+
+// FUN'S SOUNDS (FUN_MODE.md 4.8, session 8): ten one-shots, each a few lines
+// of arithmetic, made once at load. No voice acting, no samples, and no
+// random numbers but a private generator for the noise. WIPEOUT_SFX_DUMP
+// writes each as fun-<name>.wav.
+static float fun_noise(uint32_t *st) {
+	*st = *st * 1664525u + 1013904223u;
+	return (float)((*st >> 8) & 0xffff) / 32768.0f - 1.0f;
+}
+
+// One note of a bell or a brass at `f` Hz, `t` seconds after it began (0
+// before): `harm` harmonics falling as 1/k, dying over `decay` seconds.
+static float fun_note(float f, float t, int harm, float decay) {
+	if (t < 0.0f) {
+		return 0.0f;
+	}
+	float v = 0.0f;
+	for (int k = 1; k <= harm; k++) {
+		v += sinf(6.2831853f * f * (float)k * t) / (float)k;
+	}
+	return v * fminf(t / 0.006f, 1.0f) * expf(-t / decay);
+}
+
+static void fun_sound_store(sfx_source_t slot, const char *name, float *buf, uint32_t n, float peak) {
+	int16_t *out = malloc(n * sizeof(int16_t));
+	if (!out) {
+		return;
+	}
+	// A few milliseconds in and out, so nothing clicks.
+	uint32_t edge = 220;
+	for (uint32_t i = 0; i < edge && i < n; i++) {
+		buf[i] *= (float)i / (float)edge;
+		buf[n - 1 - i] *= (float)i / (float)edge;
+	}
+	synth_store(out, buf, n, peak);
+	sfx_data_t d = { .samples = out, .len = n };
+	sfx_source_swap(slot, d);
+	const char *dump = getenv("WIPEOUT_SFX_DUMP");
+	if (dump) {
+		synth_dump_wav(dump, name, out, n);
+	}
+}
+
+static void sfx_synth_fun_set(void) {
+	const float sr = 44100.0f;
+	const uint32_t max_n = (uint32_t)(1.5f * sr);
+	float *buf = malloc(max_n * sizeof(float));
+	if (!buf) {
+		return;
+	}
+	uint32_t st = 0x1234567u, n;
+	#define FUN_FOR(SECONDS) n = (uint32_t)((SECONDS) * sr); for (uint32_t i = 0; i < n; i++)
+	#define T ((float)i / sr)
+	#define U ((float)i / (float)n)
+
+	// THE ROULETTE'S TICK: a wooden click, 35 ms.
+	FUN_FOR(0.035f) {
+		buf[i] = (sinf(6.2831853f * 1450.0f * T) + 0.5f * sinf(6.2831853f * 2900.0f * T) + 0.3f * fun_noise(&st)) * expf(-T / 0.006f);
+	}
+	fun_sound_store(SFX_FUN_TICK, "fun-tick.wav", buf, n, 0.5f);
+
+	// THE STING it lands on: two bell notes, a fourth apart, the second after
+	// a tenth of a second.
+	FUN_FOR(0.42f) {
+		buf[i] = fun_note(1318.5f, T, 3, 0.12f) + fun_note(1760.0f, T - 0.10f, 3, 0.16f);
+	}
+	fun_sound_store(SFX_FUN_STING, "fun-sting.wav", buf, n, 0.5f);
+
+	// A DRIFT CHIRP: a quick upward blip. Played higher for each stage.
+	{
+		float ph = 0.0f;
+		FUN_FOR(0.11f) {
+			ph += 6.2831853f * (900.0f + 700.0f * U) / sr;
+			buf[i] = (sinf(ph) + 0.25f * sinf(2.0f * ph)) * expf(-T / 0.05f);
+		}
+	}
+	fun_sound_store(SFX_FUN_DRIFT, "fun-drift.wav", buf, n, 0.5f);
+
+	// A BOOST: air through a band that sweeps up, over a rising hum.
+	{
+		float lo = 0.0f, bp = 0.0f, ph = 0.0f;
+		FUN_FOR(0.62f) {
+			float fc = 350.0f + 2600.0f * U * U, q = 2.0f * sinf(3.14159265f * fc / sr);
+			float in = fun_noise(&st), hi = in - lo - 0.35f * bp;
+			bp += q * hi;
+			lo += q * bp;
+			ph += 6.2831853f * (160.0f + 420.0f * U) / sr;
+			float env = fminf(T / 0.03f, 1.0f) * powf(1.0f - U, 1.4f);
+			buf[i] = (bp * 1.2f + 0.35f * sinf(ph)) * env;
+		}
+	}
+	fun_sound_store(SFX_FUN_BOOST, "fun-boost.wav", buf, n, 0.55f);
+
+	// A SPIN-OUT: a slide whistle going down, its wobble widening.
+	{
+		float ph = 0.0f;
+		FUN_FOR(0.72f) {
+			float f = 1150.0f * powf(0.27f, U) * (1.0f + (0.01f + 0.05f * U) * sinf(6.2831853f * 11.0f * T));
+			ph += 6.2831853f * f / sr;
+			buf[i] = (sinf(ph) + 0.18f * sinf(2.0f * ph) + 0.05f * fun_noise(&st)) * fminf(T / 0.02f, 1.0f) * powf(1.0f - U, 0.6f);
+		}
+	}
+	fun_sound_store(SFX_FUN_SPIN, "fun-spin.wav", buf, n, 0.5f);
+
+	// THE HUNTER'S ALARM: two urgent notes, twice. Reedy, not a siren.
+	FUN_FOR(0.5f) {
+		int beat = (int)(T / 0.125f);
+		float bt = T - (float)beat * 0.125f, f = (beat & 1) ? 660.0f : 880.0f;
+		float v = sinf(6.2831853f * f * T) + 0.4f * sinf(6.2831853f * 3.0f * f * T) + 0.2f * sinf(6.2831853f * 5.0f * f * T);
+		buf[i] = v * fminf(bt / 0.004f, 1.0f) * (bt < 0.09f ? 1.0f : fmaxf(1.0f - (bt - 0.09f) / 0.02f, 0.0f));
+	}
+	fun_sound_store(SFX_FUN_HUNTER, "fun-hunter.wav", buf, n, 0.5f);
+
+	// FINAL LAP: four notes up a major chord, the last held. Brass.
+	FUN_FOR(1.35f) {
+		buf[i] = fun_note(523.25f, T, 6, 0.22f) + fun_note(659.25f, T - 0.14f, 6, 0.22f) + fun_note(783.99f, T - 0.28f, 6, 0.22f)
+			+ 1.2f * fun_note(1046.5f, T - 0.42f, 6, 0.55f) + 0.5f * fun_note(783.99f, T - 0.42f, 5, 0.55f);
+	}
+	fun_sound_store(SFX_FUN_FANFARE, "fun-fanfare.wav", buf, n, 0.55f);
+
+	// A DROID'S CHIRP: three blips that wobble, as a small machine speaks.
+	{
+		static const float f3[3] = { 1250.0f, 1900.0f, 1520.0f };
+		float ph = 0.0f;
+		FUN_FOR(0.27f) {
+			int b = (int)(T / 0.09f);
+			float bt = T - (float)b * 0.09f, f = f3[b < 3 ? b : 2] * (1.0f + 0.12f * sinf(6.2831853f * 38.0f * T));
+			ph += 6.2831853f * f / sr;
+			buf[i] = sinf(ph) * fminf(bt / 0.004f, 1.0f) * expf(-bt / 0.03f);
+		}
+	}
+	fun_sound_store(SFX_FUN_CHIRP, "fun-chirp.wav", buf, n, 0.45f);
+
+	// A ZAP: noise chopped at mains pitch over a falling tone.
+	{
+		float ph = 0.0f;
+		FUN_FOR(0.32f) {
+			ph += 6.2831853f * (2200.0f * powf(0.09f, U)) / sr;
+			float chop = sinf(6.2831853f * 96.0f * T) > 0.0f ? 1.0f : 0.25f;
+			buf[i] = (0.7f * fun_noise(&st) * chop + 0.6f * sinf(ph)) * powf(1.0f - U, 1.2f);
+		}
+	}
+	fun_sound_store(SFX_FUN_ZAP, "fun-zap.wav", buf, n, 0.55f);
+
+	// OVERDRIVE: eight notes running up two octaves of a pentatonic scale,
+	// then a shimmer.
+	{
+		static const float scale[8] = { 523.25f, 587.33f, 659.25f, 783.99f, 880.0f, 1046.5f, 1318.5f, 1568.0f };
+		FUN_FOR(0.95f) {
+			float v = 0.0f;
+			for (int k = 0; k < 8; k++) {
+				v += fun_note(scale[k], T - 0.055f * (float)k, 3, 0.10f);
+			}
+			v += 0.8f * fun_note(2093.0f, T - 0.44f, 2, 0.35f) * (1.0f + 0.3f * sinf(6.2831853f * 9.0f * T));
+			buf[i] = v;
+		}
+	}
+	fun_sound_store(SFX_FUN_POWER, "fun-power.wav", buf, n, 0.5f);
+	#undef FUN_FOR
+	#undef T
+	#undef U
+	free(buf);
+}
+
+// FUN'S INCOMING ALERT (the author, 29 Nov, of the menu blip it used: "it sounds like
+// a little shove. We don't want a klaxon, but a subtle 'yellow alert' type
+// sound"). One soft WHOOP, 0.42 s: a tone gliding up a fourth from 420 Hz, a
+// little second and third harmonic so it is round rather than a pure beep, a
+// slow vibrato, swelling in and dying away with no click at either end.
+static void sfx_synth_fun_alert(void) {
+	const float sr = 44100.0f;
+	const uint32_t n = (uint32_t)(0.42f * sr);
+	int16_t *out = malloc(n * sizeof(int16_t));
+	float *buf = malloc(n * sizeof(float));
+	if (!out || !buf) {
+		free(out);
+		free(buf);
+		return;
+	}
+	float ph = 0.0f;
+	for (uint32_t i = 0; i < n; i++) {
+		float t = (float)i / sr, u = (float)i / (float)n;
+		float f = 420.0f * powf(1.335f, powf(u, 0.75f)) * (1.0f + 0.006f * sinf(6.2831853f * 6.0f * t));
+		ph += 6.2831853f * f / sr;
+		float env = powf(sinf(3.14159265f * u), 0.9f) * (0.55f + 0.45f * u);
+		buf[i] = (sinf(ph) + 0.22f * sinf(2.0f * ph) + 0.08f * sinf(3.0f * ph)) * env;
+	}
+	synth_store(out, buf, n, 0.55f);
+	free(buf);
+	sfx_data_t d = { .samples = out, .len = n };
+	sfx_source_swap(SFX_FUN_ALERT, d);
+	const char *dump = getenv("WIPEOUT_SFX_DUMP");
+	if (dump) {
+		synth_dump_wav(dump, "fun-alert.wav", out, n);
 	}
 }
 

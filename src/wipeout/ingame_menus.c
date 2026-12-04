@@ -57,6 +57,12 @@ static const char *pause_weapon_names[] = {
 	[WEAPON_TYPE_REFLECTOR]    = "REFLECTOR",
 	[WEAPON_TYPE_MULTI]        = "MULTI",
 	[WEAPON_TYPE_GRAVITY]      = "GRAVITY",
+	[WEAPON_TYPE_HUNTER]       = "HUNTER",
+	[WEAPON_TYPE_OVERDRIVE]    = "OVERDRIVE",
+	[WEAPON_TYPE_STATIC]       = "STATIC",
+	[WEAPON_TYPE_PULSE]        = "PULSE",
+	[WEAPON_TYPE_DART]         = "DART",
+	[WEAPON_TYPE_FORCE_WALL]   = "FORCE WALL",
 };
 
 // menu.c's own rule for a list too narrow for the large face.
@@ -368,7 +374,8 @@ static void button_export_movie(menu_t *menu, int data) {
 
 static void button_race_stats_continue(menu_t *menu, int data) {
 	if (g.race_type == RACE_TYPE_CHAMPIONSHIP) {
-		if (g.race_position <= QUALIFYING_RANK) {
+		// (FUN's cups have no qualifying: every race counts, wherever you came.)
+		if (g.race_position <= QUALIFYING_RANK || race_fun_rules()) {
 			page_race_points_init(menu);
 		}
 		else {
@@ -421,6 +428,28 @@ static void page_race_stats_draw(menu_t *menu, int data) {
 
 	pos.y += 32;
 
+	// HUNT (30 Nov, a points battle): the points, not the laps.
+	if (race_hunt_rules()) {
+		ship_t *you = &g.ships[g.pilot];
+		char text[64];
+		ui_draw_text("HUNT RESULTS", ui_scaled_pos(anchor, pos), UI_SIZE_8, UI_COLOR_ACCENT);
+		pos.y += 16;
+		snprintf(text, sizeof(text), "POINTS %d", you->fun_points);
+		ui_draw_text(text, ui_scaled_pos(anchor, vec2i(pos.x + 8, pos.y)), UI_SIZE_16, UI_COLOR_DEFAULT);
+		pos.y += 24;
+		snprintf(text, sizeof(text), "HITS %d   KNOCKED OUT %d", you->fun_hits_made, you->fun_knocks);
+		ui_draw_text(text, ui_scaled_pos(anchor, vec2i(pos.x + 8, pos.y)), UI_SIZE_8, UI_COLOR_DEFAULT);
+		pos.y += 20;
+		for (int r = 0; r < NUM_PILOTS && r < 5; r++) {
+			int pi = g.race_ranks[r].pilot;
+			const char *nm = pi == g.pilot ? "YOU" : ship_pilot_name(pi), *lt = strrchr(nm, ' ');
+			snprintf(text, sizeof(text), "%d  %s  %d", r + 1, lt ? lt + 1 : nm, g.ships[pi].fun_points);
+			ui_draw_text(text, ui_scaled_pos(anchor, vec2i(pos.x + 8, pos.y)), UI_SIZE_8, pi == g.pilot ? UI_COLOR_ACCENT : UI_COLOR_DEFAULT);
+			pos.y += 12;
+		}
+		return;
+	}
+
 	ui_draw_text("RACE STATISTICS", ui_scaled_pos(anchor, pos), UI_SIZE_8, UI_COLOR_ACCENT);
 	pos.y += 16;
 
@@ -446,6 +475,34 @@ static void page_race_stats_draw(menu_t *menu, int data) {
 		ui_draw_text("NEW LAP RECORD", ui_scaled_pos(anchor, vec2i(pos.x + 80, pos.y)), UI_SIZE_8, UI_COLOR_ACCENT);
 	}
 	pos.y += 12;
+	// FUN'S AWARDS (FUN_MODE.md 4.9): what you did, and who did most.
+	if (race_fun_rules() && !RACE_SOLO()) {
+		static char line[2][72];
+		ship_t *you = &g.ships[g.pilot], *hitter = NULL, *spun = NULL;
+		for (int i = 0; i < NUM_PILOTS; i++) {
+			if (!hitter || g.ships[i].fun_hits_made > hitter->fun_hits_made) {
+				hitter = &g.ships[i];
+			}
+			if (!spun || g.ships[i].fun_spins > spun->fun_spins) {
+				spun = &g.ships[i];
+			}
+		}
+		const char *hn = hitter->pilot == g.pilot ? "YOU" : ship_pilot_name(hitter->pilot), *sn = spun->pilot == g.pilot ? "YOU" : ship_pilot_name(spun->pilot);
+		const char *hl = strrchr(hn, ' '), *sl = strrchr(sn, ' ');
+		// Two lines under BEST LAP, below the pilot's portrait (beside the
+		// statistics they ran across it); with five laps there is room for one.
+		snprintf(line[0], sizeof(line[0]), "HITS %d   SPIN OUTS %d", you->fun_hits_made, you->fun_spins);
+		snprintf(line[1], sizeof(line[1]), "TOP SHOT %s %d   MOST SPUN %s %d", hl ? hl + 1 : hn, hitter->fun_hits_made, sl ? sl + 1 : sn, spun->fun_spins);
+		// A MISSION CARD: its score and medal in place of the awards.
+		if (race_fun_mission_active()) {
+			snprintf(line[0], sizeof(line[0]), "%s", race_fun_mission_result(0));
+			snprintf(line[1], sizeof(line[1]), "%s", race_fun_mission_result(1));
+		}
+		pos.y += 6;
+		for (int i = 0; i < (NUM_LAPS >= 5 ? 1 : 2); i++) {
+			ui_draw_text(line[i], ui_scaled_pos(anchor, vec2i(pos.x, pos.y + i * 11)), UI_SIZE_8, i ? UI_COLOR_ACCENT : UI_COLOR_DEFAULT);
+		}
+	}
 }
 
 menu_t *race_stats_menu_init(void) {
@@ -461,6 +518,12 @@ menu_t *race_stats_menu_init(void) {
 	}
 	else if (g.race_position <= QUALIFYING_RANK) {
 		title = "CONGRATULATIONS";
+	}
+	else if (race_hunt_rules()) {
+		title = "HUNT OVER";
+	}
+	else if (race_fun_rules()) {
+		title = "RACE OVER";
 	}
 	else {
 		title = "FAILED TO QUALIFY";

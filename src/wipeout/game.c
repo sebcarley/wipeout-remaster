@@ -584,6 +584,12 @@ save_t save = {
 			[HIGHSCORE_TAB_TIME_TRIAL] = {.lap_record = 99.99, .entries = {{"ICA", 240.00},{"ASG", 255.00},{"G45", 270.00},{"PIR", 285.00},{"QIR", 300.00}}},
 		},
 	},
+	.highscores_fun = {
+		[0 ... PHANTOM_RECORD_TRACKS - 1] = {
+			[HIGHSCORE_TAB_RACE]       = {.lap_record = 99.99, .entries = {{"ARC", 300.00},{"AGS", 315.00},{"AUR", 330.00},{"QIR", 345.00},{"FEI", 360.00}}},
+			[HIGHSCORE_TAB_TIME_TRIAL] = {.lap_record = 99.99, .entries = {{"ARC", 300.00},{"FEI", 315.00},{"QIR", 330.00},{"AUR", 345.00},{"AGS", 360.00}}},
+		},
+	},
 	.highscores_vplus = {
 		[0 ... PHANTOM_RECORD_TRACKS - 1] = {
 			[HIGHSCORE_TAB_RACE]       = {.lap_record = 99.99, .entries = {{"AGS", 265.00},{"AUR", 280.00},{"QIR", 295.00},{"FEI", 310.00},{"PIR", 325.00}}},
@@ -1143,6 +1149,9 @@ void game_init(void) {
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_F4, A_HDR_COMPARE);
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_F5, A_NIGHT_LIGHTS);
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_F6, A_VECTOR_LOOK);
+#if !FRAMEGEN_PARKED
+	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_F7, A_FRAMEGEN);
+#endif
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_R, A_REWIND);
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_GAMEPAD_SELECT, A_REWIND);
 	// The weapon bank's selection: the shoulders and Q / E. (The triggers
@@ -1151,6 +1160,8 @@ void game_init(void) {
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_GAMEPAD_R_SHOULDER, A_WEAPON_NEXT);
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_Q, A_WEAPON_PREV);
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_E, A_WEAPON_NEXT);
+	input_bind(INPUT_LAYER_SYSTEM, INPUT_KEY_B, A_LOOK_BACK);
+	input_bind(INPUT_LAYER_SYSTEM, INPUT_GAMEPAD_R_STICK_PRESS, A_LOOK_BACK);
 
 	// Gamepad
 	input_bind(INPUT_LAYER_SYSTEM, INPUT_GAMEPAD_DPAD_UP, A_MENU_UP);
@@ -1410,6 +1421,13 @@ void game_update(void) {
 		static const char *names[3] = { "HEADLAMPS", "POWERED STUDS", "BOTH" };
 		printf("night lights: %s%s\n", names[save.night_lights],
 			render_headlamps() ? "" : " - but it is not night on a photoreal circuit");
+	}
+
+	// F7: FRAME INTERPOLATION (FRAME_INTERP.md) - a made frame between every
+	// two, flipped in play so it can be judged against the real frames.
+	if (input_pressed(A_FRAMEGEN)) {
+		render_set_framegen(!render_framegen());
+		printf("frame interpolation: %s\n", render_framegen() ? "ON" : "OFF");
 	}
 
 	// F6: VECTOR LOOK (VECTREX.md) - the vector look on the cinematic tier,

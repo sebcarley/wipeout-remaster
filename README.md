@@ -35,6 +35,8 @@ ray-traced shadow and the exposure follow the clock.*
 - Cinematic extras: motion blur, lens effects, ray-traced reflections on wet
   roads and hulls, a sprung chase camera, volumetric clouds.
 - A **vector look**: lines on black, with music-reactive palettes.
+- A **cartoon look** for Arcade: flat colour, ink lines drawn on true
+  geometry edges, a toy road and its own HUD.
 
 **Game**
 - All eight *WipEout 2097* circuits and all eight *WipEout 3* circuits, loaded
@@ -52,6 +54,9 @@ ray-traced shadow and the exposure follow the clock.*
   with its own sound, frame by frame rather than as a screen recording.
 - Three autopilots, the best of which flies the player's real ship by
   model-predictive control.
+- **Arcade**: kart-racer rules on the same circuits (spin-outs in place of
+  damage, an item roulette, boost hoops, cups, a points battle and mission
+  cards), in a cartoon look or a music-reactive vector one.
 
 Everything that changes the stock experience sits behind a menu setting.
 

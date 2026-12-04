@@ -27,6 +27,16 @@ bool race_live_director(void);
 int race_zone_best(void);
 // SAVED REPLAYS (1 Nov): what a file's header says, for a listing; queue one
 // for the next race (the caller changes the scene to the race).
+// THE SIMULATION'S VERSION (3 Dec). A replay is inputs, not a film: it plays
+// exactly only on the simulation it was recorded on. BUMP THIS whenever a
+// change moves the race - handling, the rivals, weapons, pickups, the track's
+// collision, anything on the simulation's random stream - and re-record the
+// attract replays (test/showcase_proof.py --dry --attract). A file stamped
+// with another number is STALE: the REPLAYS page marks it OLD and still plays
+// it, attract mode passes over it, and a harness load says so in the log.
+// Files from before the stamp (version 6 and older) count as version 1.
+#define RACE_SIM_VERSION 1
+
 typedef struct {
 	int circuit, xl_track, wo3_track, race_class, race_type, pilot, zone;
 	int ship_game, rules_game, field_mix, light;   // as g's: 0 AUTO
@@ -40,6 +50,7 @@ typedef struct {
 	int weather, weather_roll;   // 1 + the mode its load settled to (0 not recorded), RANDOM's roll
 	int64_t date;
 	float race_time, best_lap;
+	bool stale;       // recorded under another RACE_SIM_VERSION: it may leave its race
 } race_replay_info_t;
 bool race_replay_read_header(const char *name, race_replay_info_t *info);
 bool race_replay_queue(const char *name);
@@ -159,6 +170,32 @@ int race_wo3_slot(int wo3_track);
 // 2097's rules - energy, the pit lane, elimination, its pickups and rear
 // lock - which a WipEout 3 race shares (it has all of them too).
 bool race_xl_rules(void);
+// FUN'S MISSION CARDS (session 13): thirty short tasks with bronze, silver
+// and gold. race.c.
+enum { FUN_MISSION_SPRINT, FUN_MISSION_HOOPS, FUN_MISSION_HITS, FUN_MISSION_CLEAN, FUN_MISSION_CLIMB, FUN_MISSION_KINDS };
+#define FUN_MISSIONS 30
+typedef struct {
+	uint8_t kind;
+	int8_t track;     // race_track_id
+	uint8_t laps;
+	bool lower;       // a lower score is better
+	float medal[3];   // bronze, silver, gold
+} fun_mission_t;
+const fun_mission_t *race_fun_mission(int index);     // 0-based; NULL past the end
+const char *race_fun_mission_name(int index);
+const char *race_fun_mission_goal(int index);         // what the card asks, one line
+int race_fun_mission_active(void);                    // 1-based, 0 none
+void race_fun_mission_begin(int index);               // the menus: set the race up for card index
+float race_fun_mission_score_now(void);               // the player's score as it stands
+int race_fun_mission_medal_for(int index, float score); // 0-3
+const char *race_fun_mission_result(int line);        // the results page's two lines
+bool race_fun_melee(void);   // everyone fights everyone: a HUNT, or a CLEAN RUN card
+bool race_hunt_rules(void);  // HUNT, FUN's battle (race.c)
+float race_hunt_left(void);  // seconds of a HUNT left
+int race_hunt_cells(void);   // cells a ship starts a HUNT with
+bool race_fun_rules(void);   // FUN, over 2097's rules (race.c)
+float race_fun_motion(void);
+void race_fun_hitcam(int pilot);   // FUN: show this ship in an inset for a moment (the player's item landed on it) // FUN's moving scenery and bouncing ships: 0 off, 1 as built (WIPEOUT_FUN_MOTION)
 // THE THREE-GAME MIX (5 Nov): the circuit, the ships and the weapons + HUD
 // are three choices now, each 0 WIPEOUT, 1 2097, 2 WIPEOUT 3, settled when
 // the race loads (g.ship_game and g.rules_game, or the circuit's own game
@@ -191,7 +228,9 @@ struct highscores_t *race_lap_records(void);
 // CHAMPIONSHIPS (5 Nov): a series is a list of rounds, each a circuit of any
 // of the three games. 0 WIPEOUT, 1 2097, 2 WIPEOUT 3, 3 THE MIXUP (three of
 // each, interleaved), 4 THE GRAND TOUR (all of them, interleaved).
-#define RACE_SERIES 5
+#define RACE_SERIES 11       // 0-4 the championships, 5-10 FUN's six cups
+#define RACE_SERIES_CUPS 5   // the first cup
+#define RACE_CUP_ROUNDS 4
 const char *race_series_name(int series);
 int race_series_rounds(int series);
 int race_series_round_id(int series, int round);   // a track id

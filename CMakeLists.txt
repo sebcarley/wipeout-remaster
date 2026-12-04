@@ -171,6 +171,7 @@ elseif(APPLE)
 		"-framework MetalFX"
 		"-framework QuartzCore"
 		"-framework CoreGraphics"
+		"-framework CoreText"
 	)
 
 	# Every .m, one line each, and ARC forced per file. Without -fobjc-arc the

@@ -99,6 +99,13 @@ static const int8_t xl_icon_for_type[WEAPON_TYPE_MAX] = {
 	[WEAPON_TYPE_REFLECTOR]    = 11,
 	[WEAPON_TYPE_MULTI]        = 6,
 	[WEAPON_TYPE_GRAVITY]      = 4,
+	// FUN's five (2097's display is only FUN's fallback, WIPEOUT_FUN_ICONS=0).
+	[WEAPON_TYPE_HUNTER]       = 6,
+	[WEAPON_TYPE_OVERDRIVE]    = 13,
+	[WEAPON_TYPE_STATIC]       = 1,
+	[WEAPON_TYPE_PULSE]        = 12,
+	[WEAPON_TYPE_DART]         = 10,
+	[WEAPON_TYPE_FORCE_WALL]   = 4,
 };
 
 // The thunder bomb's white flash (2097's fadeAmount), fading out.
@@ -278,6 +285,7 @@ static const char *wo3_icon_file[WEAPON_TYPE_MAX] = {
 	[WEAPON_TYPE_AUTOPILOT] = "autopilot", [WEAPON_TYPE_REV_CON] = "revcon", [WEAPON_TYPE_TURBO] = "turbo",
 	[WEAPON_TYPE_SHIELD] = "shield", [WEAPON_TYPE_EPAK] = "epak", [WEAPON_TYPE_SUPER_ROCKET] = "rocket",
 	[WEAPON_TYPE_REFLECTOR] = "shield", [WEAPON_TYPE_MULTI] = "missile", [WEAPON_TYPE_GRAVITY] = "mine",
+	[WEAPON_TYPE_FORCE_WALL] = "mine",
 };
 static uint16_t wo3_icon[WEAPON_TYPE_MAX];
 
@@ -351,6 +359,8 @@ static const char *wo3_weapon_code[WEAPON_TYPE_MAX] = {
 	[WEAPON_TYPE_TURBO] = "tu", [WEAPON_TYPE_SUPER_ROCKET] = "sr", [WEAPON_TYPE_QUAKE] = "qk",
 	[WEAPON_TYPE_PLASMA] = "pl", [WEAPON_TYPE_THUNDER] = "th", [WEAPON_TYPE_EPAK] = "ep",
 	[WEAPON_TYPE_REFLECTOR] = "rf", [WEAPON_TYPE_MULTI] = "x3", [WEAPON_TYPE_GRAVITY] = "gm",
+	[WEAPON_TYPE_HUNTER] = "hn", [WEAPON_TYPE_OVERDRIVE] = "od", [WEAPON_TYPE_STATIC] = "st",
+	[WEAPON_TYPE_PULSE] = "pu", [WEAPON_TYPE_DART] = "dt", [WEAPON_TYPE_FORCE_WALL] = "fw",
 };
 
 void hud_load_wo3(bool wo3) {
@@ -571,6 +581,8 @@ static const char *hud_weapon_name[WEAPON_TYPE_MAX] = {
 	[WEAPON_TYPE_SUPER_ROCKET] = "SUPER RKT", [WEAPON_TYPE_QUAKE] = "QUAKE", [WEAPON_TYPE_PLASMA] = "PLASMA",
 	[WEAPON_TYPE_THUNDER] = "THUNDER", [WEAPON_TYPE_EPAK] = "ENERGY",
 	[WEAPON_TYPE_REFLECTOR] = "REFLECTOR", [WEAPON_TYPE_MULTI] = "MULTI", [WEAPON_TYPE_GRAVITY] = "GRAVITY",
+	[WEAPON_TYPE_HUNTER] = "HUNTER", [WEAPON_TYPE_OVERDRIVE] = "OVERDRIVE", [WEAPON_TYPE_STATIC] = "STATIC",
+	[WEAPON_TYPE_PULSE] = "PULSE", [WEAPON_TYPE_DART] = "DART", [WEAPON_TYPE_FORCE_WALL] = "FORCE WALL",
 };
 static const char *hud_weapon_abbr[WEAPON_TYPE_MAX] = {
 	[WEAPON_TYPE_MINE] = "MIN", [WEAPON_TYPE_MISSILE] = "MSL", [WEAPON_TYPE_ROCKET] = "RKT",
@@ -579,6 +591,8 @@ static const char *hud_weapon_abbr[WEAPON_TYPE_MAX] = {
 	[WEAPON_TYPE_SUPER_ROCKET] = "SRK", [WEAPON_TYPE_QUAKE] = "QKE", [WEAPON_TYPE_PLASMA] = "PLS",
 	[WEAPON_TYPE_THUNDER] = "THN", [WEAPON_TYPE_EPAK] = "NRG",
 	[WEAPON_TYPE_REFLECTOR] = "RFL", [WEAPON_TYPE_MULTI] = "MX3", [WEAPON_TYPE_GRAVITY] = "GRV",
+	[WEAPON_TYPE_HUNTER] = "HNT", [WEAPON_TYPE_OVERDRIVE] = "OVD", [WEAPON_TYPE_STATIC] = "STC",
+	[WEAPON_TYPE_PULSE] = "PUL", [WEAPON_TYPE_DART] = "DRT", [WEAPON_TYPE_FORCE_WALL] = "FWL",
 };
 
 // A box of half-size r about c. The selected weapon's name goes INSIDE its
@@ -1417,7 +1431,14 @@ static void hud_draw_speedo_xl(int speed, int thrust, float energy_damage, bool 
 // beam cannot tell one by its texture: the draw sites' last request says.
 static int hud_icon_hint = 0;
 static uint16_t hud_weapon_icon_raw(int type);
+// FUN'S ROULETTE (weapon.c): while it spins, the item just drawn at a pad is
+// shown as the roulette's picture of the moment. Set by hud_draw.
+static int hud_roulette_type = 0;
+static float hud_roulette_left = 0.0f;
 static uint16_t hud_weapon_icon(int type) {
+	if (hud_roulette_left > 0.0f && type == hud_roulette_type) {
+		type = weapon_fun_roulette_shown(type, hud_roulette_left);
+	}
 	hud_icon_hint = type;
 	return hud_weapon_icon_raw(type);
 }
@@ -1696,6 +1717,551 @@ static void hud_draw_place_markers(ship_t *player) {
 	render_set_ui_smooth(false);
 }
 
+// ---------------------------------------------------------------------------
+// FUN'S CARTOON HUD (FUN_MODE.md; the author, 29 Nov: "HUD as well. You may want to
+// completely redraw it like you did with vector mode", "a new HUD and non
+// bitmapped font", and of a console kart racer's interface, "fat, rounded and
+// bouncy ... for ingame hud"). Under the FUN rules with a CARTOON look the
+// race HUD is this one: a rounded bold typeface drawn by CoreText into a sheet
+// once a race (render_font_sheet), every letter over a dark outline of
+// itself; pills and panels with round ends; and each number POPS as it
+// changes. The place is the biggest thing on the screen. The lock-on
+// reticles are the game's own. Metal and a photoreal tier only; the vector
+// look keeps its beam HUD.
+#define FUN_GLYPHS  "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.+-!'/%?@"
+#define FUN_COLS    8
+#define FUN_CELL    80
+#define FUN_OUTLINE 6.0f
+#define FUN_MARGIN  (FUN_OUTLINE + 2.0f)   // render_metal_content_font_sheet's
+static uint16_t fun_font;
+// FUN's own item icons (render_fun_icons): the first eighteen by weapon type.
+#define FUN_ICON_COUNT 24
+#define FUN_ICON_COLS  8
+#define FUN_ICON_CELL  160
+#define FUN_ICONS_DEFAULT 2    // NEON: the author, 29 Nov, after first picking SOLID - "I may revert after QA" (WIPEOUT_FUN_ICONS: 0 2097's own, 1 SOLID, 2 NEON, 3 SEGMENT)
+static uint16_t fun_icons;
+static bool fun_icons_ok = false;
+static float fun_adv[64];
+static bool fun_font_ok = false;
+
+void hud_load_fun(bool on) {
+	fun_font_ok = false;
+	fun_font = RENDER_NO_TEXTURE;
+	fun_icons_ok = false;
+	if (!on) {
+		return;
+	}
+	int style = (int)autopilot_fun_number("WIPEOUT_FUN_ICONS", (float)FUN_ICONS_DEFAULT);
+	if (style > 0) {
+		int iw = FUN_ICON_COLS * FUN_ICON_CELL, ih = ((FUN_ICON_COUNT + FUN_ICON_COLS - 1) / FUN_ICON_COLS) * FUN_ICON_CELL;
+		rgba_t *ipx = malloc((size_t)iw * (size_t)ih * sizeof(rgba_t));
+		if (ipx && render_fun_icons(style, FUN_ICON_COUNT, FUN_ICON_COLS, FUN_ICON_CELL, ipx)) {
+			fun_icons = render_texture_create(iw, ih, ipx);
+			render_texture_mark_smooth(fun_icons);
+			fun_icons_ok = true;
+		}
+		free(ipx);
+	}
+	int count = (int)strlen(FUN_GLYPHS);
+	int rows = (count + FUN_COLS - 1) / FUN_COLS;
+	int w = FUN_COLS * FUN_CELL * 2, h = rows * FUN_CELL;
+	rgba_t *pixels = malloc((size_t)w * (size_t)h * sizeof(rgba_t));   // 3 MB: not the hunk's
+	if (pixels && render_font_sheet(FUN_GLYPHS, FUN_COLS, FUN_CELL, FUN_OUTLINE, pixels, fun_adv)) {
+		fun_font = render_texture_create(w, h, pixels);
+		render_texture_mark_smooth(fun_font);
+		fun_font_ok = true;
+	}
+	free(pixels);
+}
+
+static int fun_glyph(char c);
+
+// For lettering drawn in the WORLD (the blimp's screen, particle.c): a
+// glyph's place in FUN's sheet - its cell's top left in texels, the cell's
+// size, the glyph's advance and the sheet's left margin, all in texels. A
+// space, or a character the sheet has not got, is an advance and false.
+bool hud_fun_glyph(char c, uint16_t *texture, int *u, int *v, float *cell, float *advance, float *margin) {
+	*cell = (float)FUN_CELL;
+	*margin = FUN_MARGIN;
+	*advance = 0.0f;
+	if (!fun_font_ok) {
+		return false;
+	}
+	*texture = fun_font;
+	int gi = fun_glyph(c);
+	if (gi < 0) {
+		*advance = (float)FUN_CELL * 0.24f;
+		return false;
+	}
+	*u = (gi % FUN_COLS) * FUN_CELL;
+	*v = (gi / FUN_COLS) * FUN_CELL;
+	*advance = fun_adv[gi];
+	return true;
+}
+
+static bool hud_fun_on(void) {
+	return fun_font_ok && race_fun_rules() && !ui_beam() && render_photoreal();
+}
+
+static int fun_glyph(char c) {
+	if (c >= 'a' && c <= 'z') {
+		c = (char)(c - 'a' + 'A');
+	}
+	const char *at = c ? strchr(FUN_GLYPHS, c) : NULL;
+	return (at && c != '@') ? (int)(at - FUN_GLYPHS) : -1;
+}
+
+// h is the height of a glyph's CELL on screen: a capital is about half of it.
+static float fun_text_width(const char *text, float h) {
+	float k = h / (float)FUN_CELL, w = 0;
+	for (const char *c = text; *c; c++) {
+		int gi = fun_glyph(*c);
+		w += (gi >= 0 ? fun_adv[gi] : (float)FUN_CELL * 0.24f) * k;
+	}
+	return w;
+}
+
+// Text with its outline under it. x, y the top left of the first cell (align
+// 0), its top centre (1) or its top right (2), in screen pixels.
+static void fun_text(const char *text, float x, float y, float h, rgba_t fill, rgba_t edge, int align) {
+	float k = h / (float)FUN_CELL;
+	float w = fun_text_width(text, h);
+	float x0 = align == 1 ? x - w * 0.5f : align == 2 ? x - w : x;
+	x0 -= FUN_MARGIN * k;
+	for (int pass = 1; pass >= 0; pass--) {
+		float cx = x0;
+		for (const char *c = text; *c; c++) {
+			int gi = fun_glyph(*c);
+			if (gi < 0) {
+				cx += (float)FUN_CELL * 0.24f * k;
+				continue;
+			}
+			vec2i_t uv = vec2i((gi % FUN_COLS) * FUN_CELL + pass * FUN_COLS * FUN_CELL, (gi / FUN_COLS) * FUN_CELL);
+			render_push_2d_tile(vec2i((int)(cx + 0.5f), (int)(y + 0.5f)), uv, vec2i(FUN_CELL, FUN_CELL),
+				vec2i((int)(h + 0.5f), (int)(h + 0.5f)), pass ? edge : fill, fun_font);
+			cx += fun_adv[gi] * k;
+		}
+	}
+}
+
+// One of FUN's item icons (its octagon tile and all), `size` across, its top
+// left at x, y.
+static void fun_icon(int index, float x, float y, float size, rgba_t col) {
+	index = clamp(index, 0, FUN_ICON_COUNT - 1);
+	render_push_2d_tile(vec2i((int)(x + 0.5f), (int)(y + 0.5f)),
+		vec2i((index % FUN_ICON_COLS) * FUN_ICON_CELL, (index / FUN_ICON_COLS) * FUN_ICON_CELL), vec2i(FUN_ICON_CELL, FUN_ICON_CELL),
+		vec2i((int)(size + 0.5f), (int)(size + 0.5f)), col, fun_icons);
+}
+
+// A solid rectangle in the sheet's own white (the no-texture texel is half
+// white, so an untextured quad would come out at half the colour asked for).
+static void fun_rect(float x, float y, float w, float h, rgba_t col) {
+	int gi = (int)(strchr(FUN_GLYPHS, '@') - FUN_GLYPHS);
+	vec2i_t uv = vec2i((gi % FUN_COLS) * FUN_CELL + FUN_CELL / 2 - 1, (gi / FUN_COLS) * FUN_CELL + FUN_CELL / 2 - 1);
+	int x0 = (int)(x + 0.5f), y0 = (int)(y + 0.5f), x1 = (int)(x + w + 0.5f), y1 = (int)(y + h + 0.5f);
+	if (x1 > x0 && y1 > y0) {
+		render_push_2d_tile(vec2i(x0, y0), uv, vec2i(2, 2), vec2i(x1 - x0, y1 - y0), col, fun_font);
+	}
+}
+
+// A box with round corners of radius r. No two pieces overlap (a quarter of
+// the disc a corner, three rectangles between), so a translucent panel is
+// one even tone.
+static void fun_panel(float x, float y, float w, float h, float r, rgba_t col) {
+	r = fminf(r, fminf(w, h) * 0.5f);
+	int gi = (int)(strchr(FUN_GLYPHS, '@') - FUN_GLYPHS);
+	int m = (int)FUN_MARGIN, half = (FUN_CELL - 2 * m) / 2;
+	int u0 = (gi % FUN_COLS) * FUN_CELL + m, v0 = (gi / FUN_COLS) * FUN_CELL + m;
+	int xa = (int)(x + 0.5f), xb = (int)(x + r + 0.5f), xc = (int)(x + w - r + 0.5f), xd = (int)(x + w + 0.5f);
+	int ya = (int)(y + 0.5f), yb = (int)(y + r + 0.5f), yc = (int)(y + h - r + 0.5f), yd = (int)(y + h + 0.5f);
+	if (xb > xa && yb > ya) {
+		render_push_2d_tile(vec2i(xa, ya), vec2i(u0, v0), vec2i(half, half), vec2i(xb - xa, yb - ya), col, fun_font);
+		render_push_2d_tile(vec2i(xc, ya), vec2i(u0 + half, v0), vec2i(half, half), vec2i(xd - xc, yb - ya), col, fun_font);
+		render_push_2d_tile(vec2i(xa, yc), vec2i(u0, v0 + half), vec2i(half, half), vec2i(xb - xa, yd - yc), col, fun_font);
+		render_push_2d_tile(vec2i(xc, yc), vec2i(u0 + half, v0 + half), vec2i(half, half), vec2i(xd - xc, yd - yc), col, fun_font);
+	}
+	fun_rect((float)xb, (float)ya, (float)(xc - xb), (float)(yd - ya), col);
+	fun_rect((float)xa, (float)yb, (float)(xb - xa), (float)(yc - yb), col);
+	fun_rect((float)xc, (float)yb, (float)(xd - xc), (float)(yc - yb), col);
+}
+
+// The same with an edge of thickness t round it.
+static void fun_box(float x, float y, float w, float h, float r, float t, rgba_t fill, rgba_t edge) {
+	fun_panel(x - t, y - t, w + 2 * t, h + 2 * t, r + t, edge);
+	fun_panel(x, y, w, h, r, fill);
+}
+
+// A value that POPS when it changes: 1 at rest, swelling to 1 + amount and
+// settling over a third of a second. On the frame's own tick.
+typedef struct { int value; float t; } fun_pop_t;
+static float fun_pop(fun_pop_t *p, int value, float amount) {
+	if (value != p->value) {
+		p->value = value;
+		p->t = 0.0f;
+	}
+	p->t += system_tick();
+	float u = clamp(p->t / 0.35f, 0.0f, 1.0f);
+	return 1.0f + amount * (1.0f - u) * (1.0f - u) * cosf(u * 9.0f);
+}
+
+// FUN'S OPPONENT MARKERS (the author, 29 Nov: "you can rethink opponent markers for
+// the fun mode"). Always on under the CARTOON HUD: over each rival just ahead
+// a pin - its place in a pill of its team's colour with a white edge, a dot
+// under it - larger as it nears, bobbing a little, gone beyond 450 m. The
+// nemesis is marked whichever way round the two are: a red pill, pulsing,
+// its name above. Not in a replay.
+// 30 Nov (the author: "a fraction smaller, and the colourscheme rethought"; his
+// pick, BY PLACE): a sixth smaller, and the pill is the PLACE's colour -
+// gold, silver, bronze for 1st to 3rd, white below - with dark numerals and
+// the team's colour as a thin rim and the dot under it. A team colour as the
+// whole fill read as pastel blobs that said nothing about the race.
+static void hud_draw_fun_markers(ship_t *player, float s) {
+	if (race_replay_playing() || RACE_SOLO()) {
+		return;
+	}
+	vec2i_t screen = render_size();
+	int ahead = PLACE_MARKER_AHEAD + 1;
+	float t = (float)system_time();
+	const rgba_t ink = rgba(16, 20, 56, 255);
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *o = &g.ships[i];
+		if (o == player || flags_not(o->flags, SHIP_VISIBLE) || o->position_rank <= 0) {
+			continue;
+		}
+		bool nemesis = i == g.fun_nemesis;
+		if (!nemesis && (o->position_rank >= player->position_rank || o->position_rank < player->position_rank - ahead)) {
+			continue;
+		}
+		float d = vec3_len(vec3_sub(o->position, g.camera.position));
+		if (d > PLACE_MARKER_FADE_FAR || d < 400.0f) {
+			continue;
+		}
+		vec3_t p = render_transform(o->marker_at);
+		p.x += g.camera.shake.x;
+		p.y -= g.camera.shake.y;
+		if (p.z >= 1.0f || p.x < -1.05f || p.x > 1.05f || p.y < -1.05f || p.y > 1.05f) {
+			continue;
+		}
+		float fade = 1.0f - clamp((d - PLACE_MARKER_FADE_NEAR) / (PLACE_MARKER_FADE_FAR - PLACE_MARKER_FADE_NEAR), 0.0f, 1.0f);
+		uint8_t a = (uint8_t)(255.0f * fade);
+		float cx = (p.x + 1.0f) * 0.5f * (float)screen.x, cy = (-p.y + 1.0f) * 0.5f * (float)screen.y;
+		// 60 m off is the size as designed; nearer is larger, further smaller.
+		float k = clamp(60.0f * 140.0f / d, 0.62f, 1.15f);
+		if (nemesis) {
+			k *= 1.0f + 0.08f * sinf(t * 7.0f);
+		}
+		float ph = 25.0f * s * k, th = ph * 1.3f;
+		char text[8];
+		snprintf(text, sizeof(text), "%d", o->position_rank);
+		float tw = fun_text_width(text, th), pw = fmaxf(tw + ph * 0.7f, ph * 1.3f);
+		float bob = sinf(t * 3.0f + (float)i * 1.7f) * 2.5f * s * k;
+		float dot = ph * 0.34f, top = cy - 8.0f * s * k - dot - ph + bob;
+		float neon[3];
+		ship_vector_neon(i, neon);
+		// A 2D quad's colour is doubled: 128 is white.
+		static const uint8_t place_col[4][3] = { {130, 100, 16}, {100, 106, 118}, {112, 58, 24}, {124, 124, 128} };
+		int pc = clamp(o->position_rank - 1, 0, 3);
+		rgba_t fill = nemesis ? rgba(124, 16, 20, a) : rgba(place_col[pc][0], place_col[pc][1], place_col[pc][2], a);
+		rgba_t team = rgba((uint8_t)(10 + neon[0] * 110), (uint8_t)(10 + neon[1] * 110), (uint8_t)(10 + neon[2] * 110), a);
+		rgba_t edge = nemesis ? rgba(128, 128, 128, a) : team;
+		rgba_t white_a = rgba(128, 128, 128, a), ink_a = rgba(ink.r, ink.g, ink.b, a);
+		fun_box(cx - pw * 0.5f, top, pw, ph, ph * 0.5f, 2.4f * s * k, fill, edge);
+		fun_panel(cx - dot * 0.5f, top + ph + 3.0f * s * k, dot, dot, dot * 0.5f, edge);
+		if (nemesis) {
+			fun_text(text, cx, top + ph * 0.5f - th * 0.51f, th, white_a, ink_a, 1);
+		}
+		else {
+			fun_text(text, cx, top + ph * 0.5f - th * 0.51f, th, ink_a, rgba(128, 128, 128, (uint8_t)(a * 0.55f)), 1);
+		}
+		if (nemesis) {
+			const char *name = ship_pilot_name(i);
+			const char *last = strrchr(name, ' ');
+			float nh = 24.0f * s * k;
+			fun_text(last ? last + 1 : name, cx, top - nh * 0.82f, nh, rgba(128, 40, 34, a), rgba(128, 128, 128, a), 1);
+		}
+	}
+}
+
+static void hud_draw_fun(ship_t *ship) {
+	vec2i_t screen = render_size();
+	float W = (float)screen.x, H = (float)screen.y;
+	float s = H / 720.0f;
+	const rgba_t ink = rgba(16, 20, 56, 255);
+	const rgba_t white = rgba(128, 128, 128, 255);       // a 2D quad's colour is doubled: this is white
+	const rgba_t gold = rgba(128, 104, 24, 255);
+	const rgba_t red = rgba(128, 30, 22, 255);
+	// Panels are SOLID: the white edge is a larger panel underneath, which a
+	// translucent fill would show through as grey.
+	const rgba_t glass = rgba(14, 18, 52, 255);
+	static fun_pop_t pop_rank, pop_lap, pop_item;
+	char text[64];
+
+	// The rivals' markers first: the HUD's own panels lie over them.
+	hud_draw_fun_markers(ship, s);
+
+	// THE PLACE, bottom right: the biggest thing on the screen, gold in
+	// first, with its ordinal beside it.
+	if (!RACE_SOLO()) {
+		int rank = clamp(ship->position_rank, 1, NUM_PILOTS);
+		float k = fun_pop(&pop_rank, rank, 0.35f);
+		float h = 150.0f * s * k;
+		snprintf(text, sizeof(text), "%d", rank);
+		const char *ord = (rank % 100 >= 11 && rank % 100 <= 13) ? "TH" : rank % 10 == 1 ? "ST" : rank % 10 == 2 ? "ND" : rank % 10 == 3 ? "RD" : "TH";
+		float ow = fun_text_width(ord, 50.0f * s);
+		float right = W - 30.0f * s;
+		fun_text(text, right - ow - 2.0f * s, H - 22.0f * s - h * 0.84f, h, rank == 1 ? gold : white, ink, 2);
+		fun_text(ord, right, H - 22.0f * s - 150.0f * s * 0.80f, 50.0f * s, rank == 1 ? gold : white, ink, 2);
+	}
+
+	// A MISSION CARD: its name and the score so far, under the clock.
+	if (race_fun_mission_active()) {
+		const fun_mission_t *card = race_fun_mission(race_fun_mission_active() - 1);
+		float sc = race_fun_mission_score_now();
+		if (card->kind == FUN_MISSION_HOOPS) {
+			snprintf(text, sizeof(text), "HOOPS %d OF %d", ship->fun_hoops_made, fun_hoops_count() * NUM_LAPS);
+		}
+		else if (card->kind == FUN_MISSION_HITS) {
+			snprintf(text, sizeof(text), "HITS %d", (int)sc);
+		}
+		else if (card->kind == FUN_MISSION_CLEAN) {
+			snprintf(text, sizeof(text), "SPIN OUTS %d", (int)sc);
+		}
+		else {
+			snprintf(text, sizeof(text), "%s", card->kind == FUN_MISSION_SPRINT ? "SPRINT" : "CLIMB");
+		}
+		fun_text(text, W - 26.0f * s, 96.0f * s, 30.0f * s, gold, ink, 2);
+	}
+	// HUNT: the time left and the cells, top right, in place of the lap.
+	if (race_hunt_rules()) {
+		float left = race_hunt_left();
+		bool late = left < 20.0f;
+		snprintf(text, sizeof(text), "%d:%02d", (int)(left / 60.0f), (int)fmodf(left, 60.0f));
+		fun_text(text, W - 26.0f * s, 10.0f * s, 56.0f * s, late ? red : white, ink, 2);
+		int cells = race_hunt_cells();
+		float cw = 30.0f * s, gap = 8.0f * s, x0 = W - 26.0f * s - cells * cw - (cells - 1) * gap, y0 = 66.0f * s;
+		float k = fun_pop(&pop_lap, ship->fun_cells, 0.4f);
+		for (int i = 0; i < cells; i++) {
+			bool lit = i < ship->fun_cells;
+			float grow = (lit ? 0.0f : 0.0f) + (k - 1.0f) * cw * 0.5f;
+			fun_panel(x0 + i * (cw + gap) - 3.0f * s - grow, y0 - 3.0f * s - grow, cw + 6.0f * s + grow * 2.0f, cw + 6.0f * s + grow * 2.0f, 8.0f * s, ink);
+			fun_panel(x0 + i * (cw + gap) - grow, y0 - grow, cw + grow * 2.0f, cw + grow * 2.0f, 6.0f * s, lit ? (ship->fun_cells == 1 ? red : rgba(45, 118, 128, 255)) : rgba(20, 23, 35, 255));
+		}
+		// THE POINTS (30 Nov, HUNT a points battle): yours, big, under the
+		// cells - popping as they change - and the top three beneath, with
+		// yours always in view (a fourth row when you are not in it).
+		char pts[32];
+		snprintf(pts, sizeof(pts), "%d PTS", ship->fun_points);
+		static fun_pop_t pop_pts;
+		float pk = fun_pop(&pop_pts, ship->fun_points, 0.45f);
+		fun_text(pts, W - 26.0f * s, 104.0f * s, 44.0f * s * pk, gold, ink, 2);
+		float by = 158.0f * s;
+		bool shown_me = false;
+		for (int r = 0; r < NUM_PILOTS && r < 4; r++) {
+			int pi = g.race_ranks[r].pilot;
+			if (r == 3 && shown_me) {
+				break;
+			}
+			if (r == 3) {
+				pi = ship->pilot;
+			}
+			ship_t *o = &g.ships[pi];
+			const char *name = pi == g.pilot ? "YOU" : ship_pilot_name(pi);
+			const char *last = strrchr(name, ' ');
+			snprintf(text, sizeof(text), "%d %s %d", r == 3 ? ship->position_rank : r + 1, last ? last + 1 : name, o->fun_points);
+			shown_me = shown_me || pi == g.pilot;
+			fun_text(text, W - 26.0f * s, by, 24.0f * s, pi == g.pilot ? gold : white, ink, 2);
+			by += 28.0f * s;
+		}
+	}
+	// THE LAP and the clock, top right.
+	else if (g.race_type != RACE_TYPE_ZONE) {
+		int lap = clamp(ship->lap + 1, 1, NUM_LAPS);
+		float k = fun_pop(&pop_lap, lap, 0.3f);
+		bool last = !race_endless() && lap == NUM_LAPS && NUM_LAPS > 1 && !RACE_SOLO();
+		if (race_endless()) {
+			snprintf(text, sizeof(text), "LAP %d", ship->lap + 1);
+		}
+		else if (last) {
+			snprintf(text, sizeof(text), "FINAL LAP");
+		}
+		else {
+			snprintf(text, sizeof(text), "LAP %d/%d", lap, NUM_LAPS);
+		}
+		fun_text(text, W - 26.0f * s, 10.0f * s, 56.0f * s * k, last ? gold : white, ink, 2);
+		if (ship->lap >= 0) {
+			float t = ship->lap_time;
+			snprintf(text, sizeof(text), "%d:%04.1f", (int)(t / 60.0f), fmodf(t, 60.0f));
+			fun_text(text, W - 26.0f * s, 52.0f * s, 40.0f * s, white, ink, 2);
+		}
+	}
+
+	// THE ITEMS, top centre as in WipEout's own HUD (the author, 30 Nov): the weapon
+	// bank. The big slot is the item FIRE spends; the small one on its right is
+	// the next round the bank (RB), the one on its left the one after (LB),
+	// empty until filled. A new item spins in the roulette in the slot
+	// it landed in (hud_weapon_icon), and pops as it settles.
+	{
+		float bs = 104.0f * s, bx = W * 0.5f - bs * 0.5f, by = 22.0f * s;
+		int n = ship->weapon_bank_len, sel = ship->weapon_bank_sel;
+		if (n == 0 && ship->weapon_type != WEAPON_TYPE_NONE) {
+			n = 1;
+			sel = 0;
+		}
+		for (int slot = 0; slot < 3; slot++) {
+			float sz = slot == 0 ? bs : 58.0f * s;
+			float x = slot == 0 ? bx : slot == 1 ? bx + bs + 12.0f * s : bx - 12.0f * s - sz;
+			float y = slot == 0 ? by : by + 6.0f * s;
+			bool filled = slot < n;
+			int type = !filled ? WEAPON_TYPE_NONE : ship->weapon_bank_len > 0 ? ship->weapon_bank[(sel + slot) % n] : ship->weapon_type;
+			bool spinning = filled && ship->fun_roulette > 0.0f && type == ship->fun_roulette_type;
+			if (fun_icons_ok) {
+				// FUN's own icons carry their tile: an empty octagon where
+				// there is nothing, the item's where there is.
+				float k = !filled ? 1.0f : spinning ? 0.92f : slot == 0 ? fun_pop(&pop_item, type, 0.4f) : 1.0f;
+				int shown = !filled ? 0 : spinning ? weapon_fun_roulette_shown(type, ship->fun_roulette) : type;
+				float is = sz * 1.06f * k;
+				fun_icon(shown < WEAPON_TYPE_MAX ? shown : 0, x + sz * 0.5f - is * 0.5f, y + sz * 0.5f - is * 0.5f, is,
+					slot == 0 || !filled ? rgba(128, 128, 128, 255) : rgba(104, 104, 104, 255));
+				continue;
+			}
+			fun_box(x, y, sz, sz, sz * 0.21f, (slot == 0 ? 5.0f : 3.0f) * s, glass, filled || slot == 0 ? white : rgba(60, 66, 100, 255));
+			if (!filled) {
+				continue;
+			}
+			hud_roulette_left = spinning ? ship->fun_roulette : 0.0f;
+			hud_roulette_type = ship->fun_roulette_type;
+			float k = spinning ? 0.9f : slot == 0 ? fun_pop(&pop_item, type, 0.4f) : 1.0f;
+			float is = sz * 0.81f * k;
+			render_push_2d(vec2i((int)(x + sz * 0.5f - is * 0.5f), (int)(y + sz * 0.5f - is * 0.5f)), vec2i((int)is, (int)is),
+				slot == 0 ? rgba(128, 128, 128, 255) : rgba(100, 100, 100, 255), hud_weapon_icon(type));
+			hud_roulette_left = 0.0f;
+		}
+		if (n == 0) {
+			pop_item.value = 0;
+		}
+		if (ship->rear_target) {
+			fun_text("REAR LOCK", W * 0.5f, by + bs + 8.0f * s, 30.0f * s, gold, ink, 1);
+		}
+	}
+
+	// SPEED, bottom left, and under it the THRUST bar - a rev counter (the author,
+	// 30 Nov: the boost bar it was showed a drift boost nobody can use and a
+	// slipstream that is parked, so it sat empty). Cyan: held full at
+	// racing speed, as the throttle is.
+	{
+		int kph = (int)(ship->speed * (3.6f / 140.0f));
+		snprintf(text, sizeof(text), "%d", kph);
+		float x = 28.0f * s, y = H - 130.0f * s;
+		fun_text(text, x, y, 86.0f * s, white, ink, 0);
+		fun_text("KPH", x + fun_text_width(text, 86.0f * s) + 6.0f * s, y + 30.0f * s, 34.0f * s, white, ink, 0);
+		float fill = ship->thrust_max > 0.0f ? ship->thrust_mag / ship->thrust_max : 0.0f;
+		fill = clamp(fill, 0.0f, 1.0f);
+		rgba_t col = rgba(40, 110, 128, 255);
+		float bw = 250.0f * s, bh = 20.0f * s, bx = 30.0f * s, by = H - 40.0f * s - bh * 0.5f;
+		fun_box(bx, by, bw, bh, bh * 0.5f, 4.0f * s, glass, white);
+		if (fill > 0.02f) {
+			fun_panel(bx, by, fmaxf(bw * fill, bh), bh, bh * 0.5f, col);
+		}
+	}
+
+	// THE NEMESIS, top left where the items were (the author, 30 Nov): a pill, red
+	// while it is on the player's tail.
+	if (g.fun_nemesis >= 0 && g.fun_nemesis < NUM_PILOTS && !race_replay_playing()) {
+		ship_t *nem = &g.ships[g.fun_nemesis];
+		int gap = nem->total_section_num - ship->total_section_num;
+		const char *name = ship_pilot_name(g.fun_nemesis);
+		const char *last = strrchr(name, ' ');
+		char where[24];
+		snprintf(where, sizeof(where), gap == 0 ? "ALONGSIDE" : gap < 0 ? "%d BEHIND" : "%d AHEAD", abs(gap));
+		snprintf(text, sizeof(text), "%s  %s", last ? last + 1 : name, where);
+		bool close = gap <= 0 && gap >= -6;
+		float h = 30.0f * s, tw = fun_text_width(text, h), pw = tw + 30.0f * s, ph = 30.0f * s;
+		float px = 26.0f * s, py = 22.0f * s;
+		fun_box(px, py, pw, ph, ph * 0.5f, 3.0f * s, close ? rgba(110, 16, 20, 255) : glass, white);
+		fun_text(text, px + pw * 0.5f, py + ph * 0.5f - h * 0.53f, h, white, ink, 1);
+	}
+
+	// Things said in the middle of the screen, each with a bounce of its own.
+	float beat = 1.0f + 0.06f * sinf((float)system_time() * 14.0f);
+	// HUNT: a "+1" rising from the middle for each point you score, and
+	// each knock-out on the field said once at the top for two seconds.
+	if (race_hunt_rules()) {
+		hunt_event_t ev[8];
+		int nev = hunt_events(ev, 8);
+		int feed = 0;
+		for (int e = 0; e < nev; e++) {
+			float age = g.fun_clock - ev[e].t;
+			if (ev[e].kind == HUNT_EV_POINT && ev[e].pilot == g.pilot && age < 0.9f) {
+				float h = 58.0f * s * (1.0f + 0.4f * (1.0f - age / 0.9f));
+				fun_text("+1", W * 0.5f, H * 0.42f - age * 90.0f * s - h * 0.5f, h, gold, ink, 1);
+			}
+			if (ev[e].kind == HUNT_EV_KNOCK && ev[e].pilot != g.pilot && age < 2.2f && feed < 2) {
+				const char *nm = ship_pilot_name(ev[e].pilot), *lt = strrchr(nm, ' ');
+				char line[48];
+				snprintf(line, sizeof(line), ev[e].other == g.pilot ? "YOU KNOCKED OUT %s!" : "%s KNOCKED OUT", lt ? lt + 1 : nm);
+				fun_text(line, W * 0.5f, 150.0f * s + feed * 34.0f * s, 30.0f * s, ev[e].other == g.pilot ? gold : white, ink, 1);
+				feed++;
+			}
+		}
+	}
+	float eta = 0;
+	bool homing = false;
+	if (ship->fun_immune <= 0.0f && flags_not(ship->flags, SHIP_SHIELDED) && weapons_incoming(ship, &eta, &homing) > 0) {
+		float h = 64.0f * s * beat;
+		fun_text("INCOMING!", W * 0.5f, H * 0.74f - h * 0.5f, h, red, white, 1);
+	}
+	if (flags_not(ship->flags, SHIP_DIRECTION_FORWARD)) {
+		float h = 76.0f * s * beat;
+		fun_text("WRONG WAY!", W * 0.5f, H * 0.36f - h * 0.5f, h, red, white, 1);
+	}
+	else if (flags_is(ship->flags, SHIP_REVCONNED)) {
+		float h = 56.0f * s * beat;
+		fun_text("CONTROLS FLIPPED!", W * 0.5f, H * 0.36f - h * 0.5f, h, rgba(110, 40, 128, 255), white, 1);
+	}
+	else if (race_hunt_rules() && ship->fun_respawn > 0.0f) {
+		// HUNT: knocked out, and when the cells come back.
+		float h = 64.0f * s * beat;
+		fun_text("KNOCKED OUT!", W * 0.5f, H * 0.32f - h * 0.5f, h, red, white, 1);
+		char back[24];
+		snprintf(back, sizeof(back), "BACK IN %d", (int)ceilf(ship->fun_respawn));
+		fun_text(back, W * 0.5f, H * 0.32f + h * 0.6f, 40.0f * s, white, ink, 1);
+	}
+	else if (ship->fun_spin > 0.0f) {
+		float h = 60.0f * s * beat;
+		fun_text("SPIN OUT!", W * 0.5f, H * 0.36f - h * 0.5f, h, gold, ink, 1);
+	}
+	// Session 5: OVERDRIVE counting down, a HUNTER coming, and the GUARD
+	// trailed behind (its own tile, the item's beside it).
+	else if (ship->fun_overdrive > 0.0f) {
+		char od[24];
+		snprintf(od, sizeof(od), "OVERDRIVE! %d", (int)ceilf(ship->fun_overdrive));
+		float h = 52.0f * s * beat;
+		fun_text(od, W * 0.5f, H * 0.20f - h * 0.5f, h, gold, ink, 1);
+	}
+	if (fabsf(fun_gust_now()) > 0.08f) {
+		float h = 48.0f * s * beat;
+		fun_text("GUST!", W * 0.5f, H * 0.27f - h * 0.5f, h, white, ink, 1);
+	}
+	if (weapons_hunters_at(ship) > 0 && ship->fun_overdrive <= 0.0f) {
+		float h = 44.0f * s * beat;
+		fun_text("HUNTER!", W * 0.5f, H * 0.66f - h * 0.5f, h, red, white, 1);
+	}
+	if (ship->fun_guard && fun_icons_ok) {
+		float gs = 58.0f * s, gx = 26.0f * s, gy = 22.0f * s + 104.0f * s + 10.0f * s;
+		fun_icon(23, gx, gy, gs, rgba(128, 128, 128, 255));
+		fun_icon(ship->fun_guard < WEAPON_TYPE_MAX ? ship->fun_guard : 0, gx + gs + 6.0f * s, gy + gs * 0.14f, gs * 0.72f, rgba(128, 128, 128, 255));
+	}
+	if (flags_is(ship->flags, SHIP_SPECIALED) && autopilot_hud_autopilot()) {
+		if (!autopilot_drives() && ship->special_timer > 0.0f) {
+			snprintf(text, sizeof(text), "AUTOPILOT %d", (int)ceilf(ship->special_timer));
+		}
+		else {
+			snprintf(text, sizeof(text), "AUTOPILOT");
+		}
+		fun_text(text, W * 0.5f, H - 78.0f * s, 44.0f * s, gold, ink, 1);
+	}
+}
+
 void hud_draw(ship_t *ship) {
 	// A reel's caption (WIPEOUT_CAPTION): what this segment shows, and the
 	// lines the scene is drawn with right now.
@@ -1708,10 +2274,17 @@ void hud_draw(ship_t *ship) {
 			ui_draw_text_centered(cap, ui_scaled_pos(UI_POS_TOP | UI_POS_CENTER, vec2i(0, 18)), UI_SIZE_8, UI_COLOR_DEFAULT);
 		}
 	}
-	if (save.place_markers) {
+	// FUN's CARTOON HUD replaces everything down to the lock-on reticles,
+	// the place markers included (it has its own).
+	bool fun_hud = hud_fun_on();
+	if (save.place_markers && !fun_hud) {
 		ui_clash_mute(true);
 		hud_draw_place_markers(ship);
 		ui_clash_mute(false);
+	}
+	if (fun_hud) {
+		hud_draw_fun(ship);
+		goto reticles;
 	}
 
 	// Current lap time
@@ -1869,10 +2442,22 @@ void hud_draw(ship_t *ship) {
 	// words (the author, 17 Oct: the first version wrote SLIPSTREAM over the weapon
 	// icon). Pale blue as the wake charges, amber once a slingshot is ready,
 	// white draining while one fires; a red wash behind it in a jet's blast.
-	if (save.slipstream && flags_is(ship->flags, SHIP_RACING) && !race_replay_playing()) {
+	if (!SLIPSTREAM_PARKED && (save.slipstream || race_fun_rules()) && flags_is(ship->flags, SHIP_RACING) && !race_replay_playing()) {
 		float fill = 0.0f;
 		rgba_t col = rgba(140, 200, 255, 255);
-		if (ship->slip_sling > 0.0f) {
+		// FUN'S DRIFT BOOST shares the bar and comes first: the charge in
+		// its stage's colour (white, then blue, orange, violet), white
+		// draining while the boost fires.
+		int dstage = ship_fun_drift_stage(ship);
+		if (race_fun_rules() && ship->drift_boost > 0.0f && ship->drift_boost_len > 0.0f) {
+			fill = ship->drift_boost / ship->drift_boost_len;
+			col = rgba(255, 255, 255, 255);
+		}
+		else if (race_fun_rules() && ship->drift_charge > 0.05f) {
+			fill = ship->drift_charge / 2.2f;
+			col = dstage >= 3 ? rgba(200, 110, 255, 255) : dstage == 2 ? rgba(255, 150, 40, 255) : dstage == 1 ? rgba(70, 160, 255, 255) : rgba(200, 200, 200, 255);
+		}
+		else if (ship->slip_sling > 0.0f) {
 			fill = ship->slip_sling / 1.0f;
 			col = rgba(255, 255, 255, 255);
 		}
@@ -1952,6 +2537,9 @@ void hud_draw(ship_t *ship) {
 		}
 	}
 
+	// FUN: the slot spins before it shows what the pad gave (hud_weapon_icon).
+	hud_roulette_left = race_fun_rules() ? ship->fun_roulette : 0.0f;
+	hud_roulette_type = ship->fun_roulette_type;
 	// Weapon icon (WipEout 3's HUD draws its own, in the slot)
 	if (!hud_wo3 && ship->weapon_type != WEAPON_TYPE_NONE) {
 		// 2097's icons are 48 texels with a hexagonal frame round the symbol,
@@ -2034,6 +2622,7 @@ void hud_draw(ship_t *ship) {
 		}
 		// THE THREE NEW WEAPONS wear a borrowed icon: a tag across its foot
 		// says which (the beam draws a pictogram and a name of its own).
+		hud_roulette_left = 0.0f;
 		const char *tag = ship->weapon_type == WEAPON_TYPE_REFLECTOR ? "REFLECT" : ship->weapon_type == WEAPON_TYPE_MULTI ? "MULTI" :
 			ship->weapon_type == WEAPON_TYPE_GRAVITY ? "GRAVITY" : NULL;
 		// Not where the icon has a colour of its own (21 Nov).
@@ -2076,27 +2665,68 @@ void hud_draw(ship_t *ship) {
 		ui_draw_text_centered("ELIMINATED", ui_scaled_pos(UI_POS_MIDDLE | UI_POS_CENTER, vec2i(0, -24)), UI_SIZE_16, UI_COLOR_ACCENT);
 	}
 
+reticles:
 	// Weapon target reticle
-	// The age of the lock, for 2097's spiral: a new target starts it again.
-	static ship_t *lock_ship = NULL;
-	static float lock_age = 0.0f;
-	if (ship->weapon_target != lock_ship) {
-		// WipEout 3's beep-beep on a new lock; a lock hopping between bunched
-		// ships must not chatter (8 Nov).
-		static double beeped_at = -10.0;
-		if (ship->weapon_target && race_rules_game() == 2 && sfx_voice_ready(SFX_VOICE_LOCK) &&
-		    system_time() - beeped_at > 1.2 && !race_replay_playing()) {
-			beeped_at = system_time();
-			sfx_play(SFX_VOICE_LOCK);
+	// THE LOCK THE HUD SHOWS IS A SETTLED ONE (30 Nov; the author: the reticle
+	// "flickers at the initial large stage, where lock on is marginal and
+	// comes and goes. The animation should fire only when the lock is secure
+	// enough to draw the entire animation through to the green reticle. Not
+	// just cartoon mode"). A marginal lock - a ship at the edge of the cone,
+	// or two bunched ships - comes and goes every few frames, and each new
+	// target restarted the spiral at its widest box. Now a target must be
+	// held HUD_LOCK_SETTLE before anything is drawn, and a lock already shown
+	// rides out a dropout of up to HUD_LOCK_GRACE (drawn nothing meanwhile,
+	// its age kept) - so a spiral that starts is one that finishes. A
+	// different target is a new candidate at once. Display only: firing
+	// still uses the ship's own target.
+	#define HUD_LOCK_SETTLE 0.25f
+	#define HUD_LOCK_GRACE 0.30f
+	static ship_t *lock_ship = NULL, *lock_cand = NULL;
+	static float lock_age = 0.0f, cand_age = 0.0f, lock_gap = 0.0f;
+	{
+		ship_t *tgt = ship->weapon_target;
+		float tick = system_tick();
+		if (tgt && tgt == lock_ship) {
+			lock_gap = 0.0f;
+			lock_age += tick;
+			lock_cand = NULL;
 		}
-		lock_ship = ship->weapon_target;
-		lock_age = 0.0f;
+		else if (!tgt) {
+			lock_cand = NULL;
+			if (lock_ship) {
+				lock_gap += tick;
+				if (lock_gap > HUD_LOCK_GRACE) {
+					lock_ship = NULL;
+				}
+			}
+		}
+		else {
+			lock_ship = NULL;
+			if (tgt != lock_cand) {
+				lock_cand = tgt;
+				cand_age = 0.0f;
+			}
+			else {
+				cand_age += tick;
+			}
+			if (cand_age >= HUD_LOCK_SETTLE) {
+				// WipEout 3's beep-beep on a new lock; a lock hopping between
+				// bunched ships must not chatter (8 Nov).
+				static double beeped_at = -10.0;
+				if (race_rules_game() == 2 && sfx_voice_ready(SFX_VOICE_LOCK) &&
+				    system_time() - beeped_at > 1.2 && !race_replay_playing()) {
+					beeped_at = system_time();
+					sfx_play(SFX_VOICE_LOCK);
+				}
+				lock_ship = tgt;
+				lock_age = 0.0f;
+				lock_gap = 0.0f;
+				lock_cand = NULL;
+			}
+		}
 	}
-	else {
-		lock_age += system_tick();
-	}
-	if (ship->weapon_target) {
-		hud_draw_target_icon(ship->weapon_target->position, lock_age);
+	if (lock_ship && ship->weapon_target == lock_ship) {
+		hud_draw_target_icon(lock_ship->position, lock_age);
 	}
 	// THE MULTI-MISSILE'S THREE RETICLES (21 Nov; the author: "up to three lock on
 	// reticles, to indicate the three independent targets"): while it is the
@@ -2113,8 +2743,8 @@ void hud_draw(ship_t *ship) {
 		for (int i = 0; i < n; i++) {
 			int p = targets[i]->pilot;
 			multi_marked[p] = true;
-			if (targets[i] != ship->weapon_target) {
-				hud_draw_target_icon(targets[i]->position, multi_age[p]);
+			if (targets[i] != ship->weapon_target && multi_age[p] >= HUD_LOCK_SETTLE) {
+				hud_draw_target_icon(targets[i]->position, multi_age[p] - HUD_LOCK_SETTLE);
 			}
 			multi_age[p] += system_tick();
 		}
@@ -2126,11 +2756,73 @@ void hud_draw(ship_t *ship) {
 		}
 	}
 
+	// FUN'S NEMESIS (ship_ai.c): its name under the place, red while it is on
+	// the player's tail, with how many sections it is behind or ahead.
+	if (!fun_hud && race_fun_rules() && g.fun_nemesis >= 0 && g.fun_nemesis < NUM_PILOTS && !race_replay_playing()) {
+		ship_t *nem = &g.ships[g.fun_nemesis];
+		int gap = nem->total_section_num - ship->total_section_num;
+		// (The font has no plus or minus: the gap is said in words.)
+		static char line[48], where[24];
+		// The surname alone: a whole name ran left across the weapon slot.
+		const char *name = ship_pilot_name(g.fun_nemesis);
+		const char *last = strrchr(name, ' ');
+		snprintf(line, sizeof(line), "NEMESIS %s", last ? last + 1 : name);
+		snprintf(where, sizeof(where), gap == 0 ? "ALONGSIDE" : gap < 0 ? "%d BEHIND" : "%d AHEAD", abs(gap));
+		bool close = gap <= 0 && gap >= -6;
+		rgba_t col = close ? rgba(255, 60, 40, 255) : UI_COLOR_ACCENT;
+		ui_draw_text(line, ui_scaled_pos(UI_POS_TOP | UI_POS_RIGHT, vec2i(-8 - ui_text_width(line, UI_SIZE_8), 44)), UI_SIZE_8, col);
+		ui_draw_text(where, ui_scaled_pos(UI_POS_TOP | UI_POS_RIGHT, vec2i(-8 - ui_text_width(where, UI_SIZE_8), 54)), UI_SIZE_8, col);
+	}
+
+	// FUN'S INCOMING ALARM (FUN_MODE.md 4.3): while a shot is coming for the
+	// player and it could still be hit, INCOMING flashes low in the middle,
+	// faster as the shot closes. The beep is ship_player.c's.
+	if (!fun_hud && race_fun_rules() && ship->fun_immune <= 0.0f && flags_not(ship->flags, SHIP_SHIELDED)) {
+		static float incoming_time = 0.0f;
+		float eta = 0;
+		bool homing = false;
+		if (weapons_incoming(ship, &eta, &homing) > 0) {
+			incoming_time += system_tick();
+			float rate = eta < 0.6f ? 9.0f : 5.0f;
+			if (fmodf(incoming_time * rate, 1.0f) < 0.6f) {
+				ui_draw_text_centered("INCOMING", ui_scaled_pos(UI_POS_BOTTOM | UI_POS_CENTER, vec2i(0, -74)), UI_SIZE_12, rgba(255, 60, 40, 255));
+			}
+		}
+		else {
+			incoming_time = 0.0f;
+		}
+	}
+
+	// VECTRON's words for session 5 (the CARTOON HUD has its own): OVERDRIVE
+	// counting down, a HUNTER coming, and the GUARD trailed behind.
+	if (!fun_hud && race_hunt_rules() && !race_replay_playing()) {
+		static char hl[32];
+		float left = race_hunt_left();
+		snprintf(hl, sizeof(hl), ship->fun_respawn > 0.0f ? "HUNT %d:%02d   %d PTS   KNOCKED OUT" : "HUNT %d:%02d   %d PTS   CELLS %d", (int)(left / 60.0f), (int)fmodf(left, 60.0f), ship->fun_points, ship->fun_cells);
+		ui_draw_text_centered(hl, ui_scaled_pos(UI_POS_TOP | UI_POS_CENTER, vec2i(0, 78)), UI_SIZE_12, ship->fun_cells <= 1 ? rgba(255, 60, 40, 255) : UI_COLOR_ACCENT);
+	}
+	if (!fun_hud && race_fun_rules() && !race_replay_playing()) {
+		if (ship->fun_overdrive > 0.0f) {
+			static char od[24];
+			snprintf(od, sizeof(od), "OVERDRIVE %d", (int)ceilf(ship->fun_overdrive));
+			ui_draw_text_centered(od, ui_scaled_pos(UI_POS_TOP | UI_POS_CENTER, vec2i(0, 52)), UI_SIZE_12, UI_COLOR_ACCENT);
+		}
+		else if (weapons_hunters_at(ship) > 0 && fmodf((float)system_time() * 6.0f, 1.0f) < 0.6f) {
+			ui_draw_text_centered("HUNTER", ui_scaled_pos(UI_POS_BOTTOM | UI_POS_CENTER, vec2i(0, -90)), UI_SIZE_12, rgba(255, 60, 40, 255));
+		}
+		if (ship->fun_guard) {
+			static char gd[24];
+			const char *abbr = ship->fun_guard < WEAPON_TYPE_MAX && hud_weapon_abbr[ship->fun_guard] ? hud_weapon_abbr[ship->fun_guard] : "";
+			snprintf(gd, sizeof(gd), "GUARD %s", abbr);
+			ui_draw_text(gd, ui_scaled_pos(UI_POS_TOP | UI_POS_LEFT, vec2i(8, 76)), UI_SIZE_8, UI_COLOR_ACCENT);
+		}
+	}
+
 	// 2097's REAR LOCK (2097 races): REAR LOCK flashing where 2097 prints it
 	// - 13 frames of every 20 at its 30 Hz - while a ship behind is locked;
 	// DOWN held as FIRE is pressed sends the missile or the e-bolt back at it.
 	static float rear_lock_time = 0.0f;
-	if (ship->rear_target) {
+	if (ship->rear_target && !fun_hud) {
 		rear_lock_time += system_tick();
 		if (fmodf(rear_lock_time * 30.0f, 20.0f) < 13.0f) {
 			ui_draw_text_centered("REAR LOCK", ui_scaled_pos(UI_POS_TOP | UI_POS_CENTER, vec2i(8, 68)), UI_SIZE_8, UI_COLOR_ACCENT);

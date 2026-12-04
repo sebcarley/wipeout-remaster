@@ -52,6 +52,10 @@ typedef struct weapon_t {
 	// One guided shot in fifteen is a DUD (the author, 21 Nov: "Miss 1/15"): it
 	// loses its lock as it closes and veers past.
 	bool dud;
+	// THE DART: the timer when it last SPENT a bounce, and the contacts since
+	// that cost nothing (a corner touches it again on the next few steps).
+	float dart_last;
+	int16_t dart_rub;
 	// THE MULTI-MISSILE'S SALVO: its launcher (weapon_update_multi_salvo)
 	// keeps the targets it chose at the trigger, and which way it fires.
 	ship_t *salvo_target[3];
@@ -95,6 +99,13 @@ struct {
 } weapon_assets;
 
 void weapon_update_wait_for_delay(weapon_t *self);
+
+bool weapon_fire_hunter(ship_t *ship);
+bool weapon_fire_overdrive(ship_t *ship);
+bool weapon_fire_static(ship_t *ship);
+bool weapon_fire_pulse(ship_t *ship);
+bool weapon_fire_dart(ship_t *ship);
+static bool weapon_dart_bounces(struct weapon_t *self);
 
 bool weapon_fire_mine(ship_t *ship);
 void weapon_update_mine_wait_for_release(weapon_t *self);
@@ -140,6 +151,8 @@ bool weapon_fire_reflector(ship_t *ship);
 bool weapon_fire_multi(ship_t *ship);
 void weapon_update_multi(weapon_t *self);
 bool weapon_fire_gravity(ship_t *ship);
+bool weapon_fire_force_wall(ship_t *ship);
+void weapon_update_force_wall(weapon_t *self);
 void weapon_update_gravity(weapon_t *self);
 
 static weapon_t *weapon_find_decoy(weapon_t *self);
@@ -223,6 +236,12 @@ lights_rgb_t weapon_lights_colour(int type) {
 		case WEAPON_TYPE_REFLECTOR:    return lights_rgb(1.0f, 0.68f, 0.10f);
 		case WEAPON_TYPE_MULTI:        return lights_rgb(1.0f, 0.92f, 0.05f);
 		case WEAPON_TYPE_GRAVITY:      return lights_rgb(0.60f, 0.12f, 1.0f);
+		case WEAPON_TYPE_FORCE_WALL:   return lights_rgb(1.0f, 0.15f, 0.75f);
+		case WEAPON_TYPE_HUNTER:       return lights_rgb(1.0f, 0.05f, 0.05f);
+		case WEAPON_TYPE_OVERDRIVE:    return lights_rgb(1.0f, 0.85f, 0.0f);
+		case WEAPON_TYPE_STATIC:       return lights_rgb(0.75f, 0.85f, 1.0f);
+		case WEAPON_TYPE_PULSE:        return lights_rgb(0.10f, 0.90f, 1.0f);
+		case WEAPON_TYPE_DART:         return lights_rgb(1.0f, 0.30f, 0.05f);
 		default:                       return lights_rgb(0.6f, 0.6f, 0.6f);
 	}
 }
@@ -399,13 +418,21 @@ void weapons_fire(ship_t *ship, int weapon_type) {
 		case WEAPON_TYPE_REV_CON:   fired = weapon_fire_rev_con(ship); break;
 		case WEAPON_TYPE_AUTOPILOT: fired = weapon_fire_autopilot(ship); break;
 		case WEAPON_TYPE_SHIELD:    fired = weapon_fire_shield(ship); break;
-		case WEAPON_TYPE_TURBO:     fired = weapon_fire_turbo(ship); break;
+		case WEAPON_TYPE_TURBO:     fired = weapon_fire_turbo(ship); ship_fun_bounce(ship, 0.0f, 6.0f);
+			if (race_fun_rules() && ship->pilot == g.pilot) { camera_note_boost(&g.camera); }
+			break;
 		case WEAPON_TYPE_PLASMA:    fired = weapon_fire_plasma(ship); break;
 		case WEAPON_TYPE_THUNDER:   fired = weapon_fire_thunder(ship); break;
 		case WEAPON_TYPE_EPAK:      fired = weapon_fire_epak(ship); break;
 		case WEAPON_TYPE_REFLECTOR: fired = weapon_fire_reflector(ship); break;
 		case WEAPON_TYPE_MULTI:     fired = weapon_fire_multi(ship); break;
 		case WEAPON_TYPE_GRAVITY:   fired = weapon_fire_gravity(ship); break;
+		case WEAPON_TYPE_FORCE_WALL: fired = weapon_fire_force_wall(ship); break;
+		case WEAPON_TYPE_HUNTER:    fired = weapon_fire_hunter(ship); break;
+		case WEAPON_TYPE_OVERDRIVE: fired = weapon_fire_overdrive(ship); break;
+		case WEAPON_TYPE_STATIC:    fired = weapon_fire_static(ship); break;
+		case WEAPON_TYPE_PULSE:     fired = weapon_fire_pulse(ship); break;
+		case WEAPON_TYPE_DART:      fired = weapon_fire_dart(ship); break;
 		default: die("Invalid weapon type %d", weapon_type);
 	}
 	if (fired) {
@@ -413,7 +440,7 @@ void weapons_fire(ship_t *ship, int weapon_type) {
 		if (ship->pilot == g.pilot) {
 			game_rumble(0.1f, 0.45f, 0.09f);
 		}
-		if (weapon_type != WEAPON_TYPE_SHIELD && weapon_type != WEAPON_TYPE_TURBO && weapon_type != WEAPON_TYPE_SPECIAL && weapon_type != WEAPON_TYPE_EPAK && weapon_type != WEAPON_TYPE_REFLECTOR) {
+		if (weapon_type != WEAPON_TYPE_SHIELD && weapon_type != WEAPON_TYPE_TURBO && weapon_type != WEAPON_TYPE_SPECIAL && weapon_type != WEAPON_TYPE_EPAK && weapon_type != WEAPON_TYPE_REFLECTOR && weapon_type != WEAPON_TYPE_OVERDRIVE) {
 			race_note_event(RACE_EV_FIRE, ship->pilot, weapon_type, 1.0f);
 		}
 		if (autopilot_weapon_debug()) {
@@ -458,7 +485,7 @@ int weapons_incoming(ship_t *ship, float *eta, bool *homing) {
 	for (int i = 0; i < weapons_active; i++) {
 		weapon_t *w = &weapons[i];
 		if (!w->active || w->owner == ship || w->update_func == weapon_update_wait_for_delay || WEAPON_TYPE_IS_LAID(w->type) ||
-			w->type == WEAPON_TYPE_QUAKE || w->type == WEAPON_TYPE_THUNDER || w->type == WEAPON_TYPE_NONE) {
+			w->type == WEAPON_TYPE_QUAKE || w->type == WEAPON_TYPE_THUNDER || w->type == WEAPON_TYPE_STATIC || w->type == WEAPON_TYPE_NONE) {
 			continue;
 		}
 		vec3_t to = vec3_sub(ship->position, w->position);
@@ -526,6 +553,10 @@ void weapons_fire_incoming(ship_t *owner, ship_t *victim, int weapon_type) {
 			w->position = w->section->center;
 			continue;
 		}
+		// FUN's hunter and static are no projectiles either: left as fired.
+		if (w->type == WEAPON_TYPE_HUNTER || w->type == WEAPON_TYPE_STATIC) {
+			continue;
+		}
 		w->section = from;
 		w->position = pos;
 		w->angle = victim->angle;
@@ -572,7 +603,7 @@ static void weapons_debug_standings(void) {
 // where the 1995 burst should be drawn as ever. Cosmetic either way: the burst
 // draws from the cosmetic stream, which the simulation never reads.
 static int weapon_zap_kind(int type) {
-	return type == WEAPON_TYPE_REV_CON ? ZAP_KIND_REV_CON : type == WEAPON_TYPE_PLASMA ? ZAP_KIND_PLASMA : ZAP_KIND_EBOLT;
+	return type == WEAPON_TYPE_REV_CON ? ZAP_KIND_REV_CON : type == WEAPON_TYPE_PLASMA ? ZAP_KIND_PLASMA : type == WEAPON_TYPE_HUNTER ? ZAP_KIND_HUNTER : ZAP_KIND_EBOLT;
 }
 
 static bool weapon_explode(weapon_t *self, vec3_t position, int particle, vec3_t carry) {
@@ -621,14 +652,15 @@ int weapons_bolts(zap_bolt_t *out, int max) {
 	for (int i = 0; i < weapons_active && n < max; i++) {
 		weapon_t *w = &weapons[i];
 		bool plasma = w->type == WEAPON_TYPE_PLASMA && !w->burst_count;   // a plasma bolt once it flies
-		if (!w->active || (w->type != WEAPON_TYPE_EBOLT && w->type != WEAPON_TYPE_REV_CON && !plasma)) {
+		bool hunter = w->type == WEAPON_TYPE_HUNTER;   // FUN: a red bolt along the road
+		if (!w->active || (w->type != WEAPON_TYPE_EBOLT && w->type != WEAPON_TYPE_REV_CON && !plasma && !hunter)) {
 			continue;
 		}
 		bool rev = w->type == WEAPON_TYPE_REV_CON;
 		out[n++] = (zap_bolt_t){
 			.pos = w->position,
 			.dir = weapon_motor_dir(w),
-			.age = plasma ? WEAPON_PLASMA_DURATION - w->timer : (rev ? WEAPON_REV_CON_FLIGHT : WEAPON_EBOLT_DURATION) - w->timer,
+			.age = hunter ? FUN_HUNTER_LIFE - w->timer : plasma ? WEAPON_PLASMA_DURATION - w->timer : (rev ? WEAPON_REV_CON_FLIGHT : WEAPON_EBOLT_DURATION) - w->timer,
 			.seed = w->trail_seed,
 			.kind = weapon_zap_kind(w->type),
 		};
@@ -689,6 +721,164 @@ int weapons_gravity(fx_gravity_t *out, int max) {
 		};
 	}
 	return n;
+}
+
+// The road across a section: its middle, the unit vectors across it, up from
+// it and along it, and half its width, from its road faces' corners.
+static void force_wall_geom(section_t *sec, vec3_t *mid, vec3_t *across, vec3_t *up, vec3_t *along, float *half) {
+	track_face_t *f = track_section_get_base_face(sec);
+	*up = f->normal;
+	vec3_t d = vec3_sub(sec->next ? sec->next->center : sec->center, sec->prev ? sec->prev->center : sec->center);
+	d = vec3_sub(d, vec3_mulf(*up, vec3_dot(d, *up)));
+	float dl = vec3_len(d);
+	*along = dl > 1.0f ? vec3_mulf(d, 1.0f / dl) : vec3(0, 0, 1);
+	*across = vec3_cross(*along, *up);
+	vec3_t c = vec3(0, 0, 0);
+	int n = 0;
+	float lo = 1e30f, hi = -1e30f;
+	for (int pass = 0; pass < 2; pass++) {
+		track_face_t *q = f;
+		for (int k = 0; k < 2; k++, q++) {
+			if (k == 1 && flags_not(q->flags, FACE_TRACK_BASE)) {
+				break;
+			}
+			for (int t = 0; t < 2; t++) {
+				for (int v = 0; v < 3; v++) {
+					vec3_t p = q->tris[t].vertices[v].pos;
+					if (pass == 0) {
+						c = vec3_add(c, p);
+						n++;
+					}
+					else {
+						float a = vec3_dot(vec3_sub(p, c), *across);
+						lo = fminf(lo, a);
+						hi = fmaxf(hi, a);
+					}
+				}
+			}
+		}
+		if (pass == 0) {
+			c = vec3_mulf(c, 1.0f / (float)max(n, 1));
+		}
+	}
+	*mid = vec3_add(c, vec3_mulf(*across, (lo + hi) * 0.5f));
+	*half = fmaxf((hi - lo) * 0.5f, 600.0f);
+}
+
+int weapons_walls(fx_wall_t *out, int max) {
+	int n = 0;
+	for (int i = 0; i < weapons_active && n < max; i++) {
+		weapon_t *w = &weapons[i];
+		if (!w->active || w->type != WEAPON_TYPE_FORCE_WALL || !w->section) {
+			continue;
+		}
+		vec3_t mid, across, up, along;
+		float half;
+		force_wall_geom(w->section, &mid, &across, &up, &along, &half);
+		out[n++] = (fx_wall_t){
+			.left = vec3_sub(mid, vec3_mulf(across, half)),
+			.right = vec3_add(mid, vec3_mulf(across, half)),
+			.up = up,
+			.age = FORCE_WALL_DURATION - w->timer,
+			.remaining = w->timer,
+			.strength = 1.0f - (float)w->burst_count / (float)FORCE_WALL_HITS,
+			.seed = (uint32_t)i * 2654435761u + 191u,
+			.owner = w->owner ? w->owner->pilot : -1,
+		};
+	}
+	return n;
+}
+
+// THE FORCE WALL (weapon.h). The record stands still: no model, no
+// acceleration, its section the one it stands across. quake_step is the
+// ships it has already met (a bit a pilot, so each meets it once),
+// burst_count how many it has stopped. No random number is drawn.
+bool weapon_fire_force_wall(ship_t *ship) {
+	weapon_t *self = weapon_init(ship);
+	if (!self) {
+		return false;
+	}
+	section_t *sec = ship->section;
+	for (int i = 0; i < FORCE_WALL_AHEAD && sec && sec->next; i++) {
+		sec = sec->next;
+	}
+	self->type = WEAPON_TYPE_FORCE_WALL;
+	self->timer = FORCE_WALL_DURATION;
+	self->update_func = weapon_update_force_wall;
+	self->section = sec;
+	self->position = sec->center;
+	self->quake_step = 0;
+	self->burst_count = 0;
+	if (ship->pilot == g.pilot) {
+		sfx_play(SFX_MINE_DROP);
+	}
+	if (autopilot_weapon_debug()) {
+		printf("weapons: t=%.2f force wall from p%d across section %d\n", autopilot_race_seconds(), ship->pilot, (int)(sec - g.track.sections));
+	}
+	return true;
+}
+
+void weapon_update_force_wall(weapon_t *self) {
+	if (self->timer <= 0 || !self->section) {
+		self->active = false;
+		return;
+	}
+	if (FORCE_WALL_DURATION - self->timer < FORCE_WALL_ARM) {
+		return;
+	}
+	vec3_t mid, across, up, along;
+	float half;
+	force_wall_geom(self->section, &mid, &across, &up, &along, &half);
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		uint32_t bit = 1u << i;
+		if (s == self->owner || (self->quake_step & (int)bit) || flags_is(s->flags, SHIP_ELIMINATED) || flags_not(s->flags, SHIP_VISIBLE)) {
+			continue;
+		}
+		vec3_t d = vec3_sub(s->position, mid);
+		// Within a step's flight of the wall's plane, between the road's
+		// edges and under its top.
+		float reach = 260.0f + vec3_len(s->velocity) * 0.012f;
+		float h = vec3_dot(d, up);
+		if (fabsf(vec3_dot(d, along)) > reach || fabsf(vec3_dot(d, across)) > half + 200.0f || h < -300.0f || h > FORCE_WALL_HEIGHT + 300.0f) {
+			continue;
+		}
+		self->quake_step |= (int)bit;
+		if (flags_is(s->flags, SHIP_SHIELDED)) {
+			continue;   // a shield flies through it
+		}
+		self->burst_count++;
+		race_note_event(RACE_EV_HIT, s->pilot, self->owner->pilot, 1.0f);
+		weapon_note_grudge(s, self->owner);
+		ship_xl_damage_from(s, ship_xl_weapon_damage(WEAPON_TYPE_FORCE_WALL), self->owner);
+		damage_note_hit(s->pilot);
+		sfx_play_at(SFX_EBOLT, s->position, vec3(0, 0, 0), 1);
+		if (zaps_wanted()) {
+			zaps_burst(s->position, s->velocity, (uint32_t)(self - weapons) * 2654435761u + (uint32_t)i * 97u, ZAP_KIND_PLASMA);
+		}
+		if (autopilot_weapon_debug()) {
+			printf("weapons: t=%.2f force wall from p%d stopped p%d (%d of %d)\n", autopilot_race_seconds(), self->owner->pilot, s->pilot, self->burst_count, FORCE_WALL_HITS);
+		}
+		if (!flags_is(s->flags, SHIP_ELIMINATED)) {
+			if (ship_fun_hit(s, self->owner, WEAPON_TYPE_FORCE_WALL)) {
+			}
+			else if (s->pilot == g.pilot) {
+				s->velocity = vec3_mulf(s->velocity, FORCE_WALL_KEEP);
+				ship_pro_hit(s, FORCE_WALL_KEEP);
+				camera_set_shake(&g.camera, CAMERA_SHAKE_LONG);
+			}
+			else if (s->pilot_physics) {
+				s->velocity = vec3_mulf(s->velocity, FORCE_WALL_KEEP);
+			}
+			else {
+				s->speed *= 0.3f;
+			}
+		}
+		if (self->burst_count >= FORCE_WALL_HITS) {
+			self->active = false;
+			return;
+		}
+	}
 }
 
 int weapons_flares(fx_flare_src_t *out, int max) {
@@ -963,7 +1153,7 @@ void weapons_update(void) {
 				}
 				weapon->section = weapon->section->prev;
 			}
-			if (weapon_collides_with_track(weapon) && !weapon_guided_grazes(weapon)) {
+			if (weapon_collides_with_track(weapon) && !weapon_guided_grazes(weapon) && !weapon_dart_bounces(weapon)) {
 				race_note_event(RACE_EV_EXPLOSION, weapon->owner ? weapon->owner->pilot : -1, -1, 1.0f);
 				if (autopilot_weapon_debug()) {
 					printf("weapons: t=%.2f type %d from p%d went off on the track at section %d\n", autopilot_race_seconds(), weapon->type,
@@ -1034,6 +1224,25 @@ void weapons_draw(void) {
 				render_set_effect(0.0f, 0.0f, 0.0f);
 				render_set_depth_write(true);
 			}
+		}
+	}
+	// FUN's GUARDS: the item each ship trails, five metres behind it, bobbing.
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		if (!s->fun_guard || flags_not(s->flags, SHIP_VISIBLE) || !s->section) {
+			continue;
+		}
+		vec3_t up = track_section_get_base_face(s->section)->normal;
+		vec3_t at = vec3_add(vec3_sub(s->position, vec3_mulf(s->dir_forward, 700.0f)), vec3_mulf(up, 30.0f * sinf((float)system_time() * 5.0f + (float)i)));
+		mat4_set_translation(&mat, at);
+		mat4_set_yaw_pitch_roll(&mat, s->angle);
+		if (s->fun_guard == WEAPON_TYPE_MINE) {
+			if (!mine_fx_draw(&mat, 200 + i, false, s->pilot)) {
+				object_draw(weapon_assets.mine, &mat);
+			}
+		}
+		else {
+			object_draw(weapon_assets.rocket, &mat);
 		}
 	}
 }
@@ -1121,6 +1330,12 @@ static bool weapon_detonates_on_decoy(weapon_t *self) {
 // memory empty and nothing to spend.
 void weapon_note_grudge(ship_t *victim, ship_t *owner) {
 	if (!save.rivals || victim == owner || victim->pilot == g.pilot || flags_is(victim->flags, SHIP_SHIELDED)) {
+		return;
+	}
+	// HUNT: no grudges - everyone already fights everyone, and with them the
+	// ship that landed most hits (the player, as often as not) drew a homing
+	// missile for each: out in 15 battles of 20, measured.
+	if (race_fun_melee()) {
 		return;
 	}
 	victim->grudge[owner->pilot] += 1.0f;
@@ -1339,6 +1554,24 @@ ship_t *weapon_collides_with_ship(weapon_t *self) {
 		float distance = vec3_len(vec3_sub(ship->position, self->position));
 		float reach = weapon_contact_radius * ((self->guided && ship == self->target) ? WEAPON_GUIDED_FUSE : 1.0f);
 		if (distance < reach) {
+			// FUN's GUARD (ship_player.c): the item trailed behind the ship
+			// takes one shot in flight, and both are gone.
+			if (ship->fun_guard && (self->acceleration.x != 0 || self->acceleration.z != 0)) {
+				if (autopilot_weapon_debug()) {
+					printf("fun: t=%.2f p%d's GUARD (type %d) takes type %d from p%d\n", autopilot_race_seconds(), ship->pilot, ship->fun_guard,
+						self->type, self->owner ? self->owner->pilot : -1);
+				}
+				weapon_explode(self, self->position, PARTICLE_TYPE_FIRE, vec3_mulf(ship->velocity, 0.5f));
+				sfx_play_at(SFX_EXPLOSION_1, self->position, vec3(0, 0, 0), 1);
+				ship->fun_guard = 0;
+				// (And the rest of a salvo arriving with it: 2097's rockets are
+				// three, and the other two landed on the same step.)
+				ship->fun_immune = fmaxf(ship->fun_immune, 0.4f);
+				ship_fun_bounce(ship, 3.0f, 0.0f);
+				self->acceleration = vec3(0, 0, 0);
+				self->active = false;
+				return NULL;
+			}
 			if (weapon_reflects(self, ship)) {
 				return NULL;
 			}
@@ -1491,7 +1724,10 @@ void weapon_update_mine(weapon_t *self) {
 		sfx_play_at(SFX_EXPLOSION_1, self->position, vec3(0,0,0), 1);
 		self->active = false;
 		if (flags_not(ship->flags, SHIP_SHIELDED)) {
-			if (ship->pilot == g.pilot) {
+			if (ship_fun_hit(ship, self->owner, self->type)) {
+				// FUN: every hit is the one spin-out (ship.c)
+			}
+			else if (ship->pilot == g.pilot) {
 				ship->velocity = vec3_sub(ship->velocity, vec3_mulf(ship->velocity, 0.125));
 				ship_pro_hit(ship, 0.875f);
 				camera_set_shake(&g.camera, CAMERA_SHAKE_LONG);
@@ -1553,7 +1789,10 @@ void weapon_update_missile(weapon_t *self) {
 		self->active = false;
 
 		if (flags_not(ship->flags, SHIP_SHIELDED)) {
-			if (ship->pilot == g.pilot) {
+			if (ship_fun_hit(ship, self->owner, self->type)) {
+				// FUN: every hit is the one spin-out (ship.c)
+			}
+			else if (ship->pilot == g.pilot) {
 				ship->velocity = vec3_sub(ship->velocity, vec3_mulf(ship->velocity, 0.75));
 				ship_pro_hit(ship, 0.25f);
 				ship->angular_velocity.z += rand_float(-0.1, 0.1);
@@ -1618,7 +1857,10 @@ void weapon_update_rocket(weapon_t *self) {
 		self->active = false;
 
 		if (flags_not(ship->flags, SHIP_SHIELDED)) {
-			if (ship->pilot == g.pilot) {
+			if (ship_fun_hit(ship, self->owner, self->type)) {
+				// FUN: every hit is the one spin-out (ship.c)
+			}
+			else if (ship->pilot == g.pilot) {
 				ship->velocity = vec3_sub(ship->velocity, vec3_mulf(ship->velocity, 0.75));
 				ship_pro_hit(ship, 0.25f);
 				ship->angular_velocity.z += rand_float(-0.1, 0.1);;
@@ -1795,9 +2037,14 @@ static void weapon_quake_xl_hit(weapon_t *self) {
 		float speed_before = s->speed;
 		bool shielded = flags_is(s->flags, SHIP_SHIELDED);
 		race_note_event(RACE_EV_HIT, s->pilot, self->owner ? self->owner->pilot : -1, 1.0f);
-		s->speed *= QUAKE_XL_KEEP;
-		s->velocity = vec3_mulf(s->velocity, QUAKE_XL_KEEP);
-		ship_pro_hit(s, QUAKE_XL_KEEP);
+		if (ship_fun_hit(s, self->owner, WEAPON_TYPE_QUAKE)) {
+			// FUN: one spin-out a wave (the immunity outlasts the front)
+		}
+		else {
+			s->speed *= QUAKE_XL_KEEP;
+			s->velocity = vec3_mulf(s->velocity, QUAKE_XL_KEEP);
+			ship_pro_hit(s, QUAKE_XL_KEEP);
+		}
 		ship_xl_damage_from(s, ship_xl_weapon_damage(WEAPON_TYPE_QUAKE), self->owner);
 		weapon_note_grudge(s, self->owner);
 		if (s->pilot == g.pilot) {
@@ -2086,7 +2333,7 @@ void weapon_update_ebolt(weapon_t *self) {
 		sfx_play_at(SFX_EXPLOSION_1, self->position, vec3(0,0,0), 1);
 		self->active = false;
 
-		if (flags_not(ship->flags, SHIP_SHIELDED)) {
+		if (flags_not(ship->flags, SHIP_SHIELDED) && !ship_fun_hit(ship, self->owner, self->type)) {
 			flags_add(ship->flags, SHIP_ELECTROED);
 			ship->ebolt_timer = WEAPON_EBOLT_DURATION;
 		}
@@ -2223,7 +2470,13 @@ void weapon_update_rev_con(weapon_t *self) {
 		sfx_play_at(SFX_EXPLOSION_1, self->position, vec3(0,0,0), 1);
 		self->active = false;
 
-		if (flags_not(ship->flags, SHIP_SHIELDED)) {
+		// FUN: the rev con's joke is the mirrored steering, which only the
+		// player has (a rival's controls are not the pad's); a rival takes
+		// the spin-out, and a player still immune from one takes nothing.
+		if (race_fun_rules() && (ship->pilot != g.pilot || ship->fun_immune > 0.0f)) {
+			ship_fun_hit(ship, self->owner, self->type);
+		}
+		else if (flags_not(ship->flags, SHIP_SHIELDED)) {
 			float speed_before = ship->speed;
 			flags_add(ship->flags, SHIP_REVCONNED);
 			ship->revcon_timer = WEAPON_REV_CON_DURATION;
@@ -2412,6 +2665,12 @@ bool weapon_flare_parked(void) {
 	return WEAPON_FLARE_PARKED && !race_xl_rules();
 }
 
+// The rev con is parked everywhere but under the FUN rules (FUN_MODE.md 4.3),
+// where its mirrored steering is the joke.
+bool weapon_rev_con_parked(void) {
+	return WEAPON_REV_CON_PARKED && !race_fun_rules();
+}
+
 static const weapon_weight_t weapons_any[] = {
 	{WEAPON_TYPE_ROCKET,       14},
 	{WEAPON_TYPE_MINE,         15},
@@ -2453,7 +2712,7 @@ static const weapon_weight_t weapons_projectile[] = {
 };
 
 bool weapon_type_in_draw(int weapon_type) {
-	if (weapon_type == WEAPON_TYPE_REV_CON && WEAPON_REV_CON_PARKED) {
+	if (weapon_type == WEAPON_TYPE_REV_CON && weapon_rev_con_parked()) {
 		return false;
 	}
 	if (weapon_type == WEAPON_TYPE_FLARE && weapon_flare_parked()) {
@@ -2550,6 +2809,11 @@ int weapon_get_xl_type(ship_t *ship) {
 		if (save.extra_weapons && (type == WEAPON_TYPE_SHIELD || type == WEAPON_TYPE_MISSILE || type == WEAPON_TYPE_MINE) && rand_int(0, 3) == 0) {
 			type = type == WEAPON_TYPE_SHIELD ? WEAPON_TYPE_REFLECTOR : type == WEAPON_TYPE_MISSILE ? WEAPON_TYPE_MULTI : WEAPON_TYPE_GRAVITY;
 		}
+		// WIPEOUT 3'S FORCE WALL, under its rules: one in four of the table's
+		// mines (a draw of its own, so WipEout 3 standings move with it).
+		if (type == WEAPON_TYPE_MINE && race_rules_game() == 2 && autopilot_force_wall() && rand_int(0, 4) == 0) {
+			type = WEAPON_TYPE_FORCE_WALL;
+		}
 		// Never the same weapon twice running.
 		if (type != ship->xl_last_weapon) {
 			ship->xl_last_weapon = type;
@@ -2559,6 +2823,112 @@ int weapon_get_xl_type(ship_t *ship) {
 	return WEAPON_TYPE_MISSILE;
 }
 
+// ---------------------------------------------------------------------------
+// FUN'S ITEMS (FUN_MODE.md 4.3, session 2). The first playable build deals
+// the weapons the game already has, by PLACE and far more steeply than 2097
+// does: the front of the field gets what defends a lead (mines, shields, a
+// rocket), the back gets the big ones (multi-missile, quake, thunder bomb,
+// plasma, the autopilot). No energy pak (nothing to recharge) and no flare.
+// Weights out of 100 for 1st; 2nd-4th; 5th-8th; 9th-11th; 12th.
+#define FUN_ITEMS 19
+static const int fun_item_order[FUN_ITEMS] = {
+	WEAPON_TYPE_MINE, WEAPON_TYPE_GRAVITY, WEAPON_TYPE_SHIELD, WEAPON_TYPE_REFLECTOR, WEAPON_TYPE_ROCKET,
+	WEAPON_TYPE_TURBO, WEAPON_TYPE_MISSILE, WEAPON_TYPE_EBOLT, WEAPON_TYPE_REV_CON, WEAPON_TYPE_MULTI,
+	WEAPON_TYPE_PLASMA, WEAPON_TYPE_QUAKE, WEAPON_TYPE_THUNDER, WEAPON_TYPE_AUTOPILOT,
+	WEAPON_TYPE_HUNTER, WEAPON_TYPE_OVERDRIVE, WEAPON_TYPE_STATIC, WEAPON_TYPE_PULSE, WEAPON_TYPE_DART,
+};
+// Session 5's five by place: PULSE and the DART defend a lead (the pulse is
+// the hunter's answer, so the leader must be able to draw it); OVERDRIVE and
+// STATIC from mid-field back; the HUNTER only from ninth back.
+static const uint8_t fun_item_weight[5][FUN_ITEMS] = {
+	//mine grav shld refl rckt trbo misl ebolt rev multi plas quak thun auto hunt over stat puls dart
+	{ 26,   8,  18,   6,  10,  10,   4,   2,   0,   0,   0,   0,   0,   0,   0,   0,   0,   8,   8},
+	{ 14,   5,  12,   5,  12,   9,  12,   7,   5,   4,   0,   0,   0,   0,   0,   0,   0,   5,  10},
+	{  6,   2,   6,   3,   8,  10,  12,   8,   7,   9,   4,   4,   2,   0,   0,   5,   4,   2,   8},
+	{  2,   0,   3,   2,   5,  11,   8,   6,   6,  12,   8,   8,   5,   3,   5,   8,   6,   0,   2},
+	{  0,   0,   2,   0,   2,  12,   4,   4,   4,  12,  10,  11,   8,   8,   8,   9,   6,   0,   0},
+};
+
+// ONE draw on the simulation stream, at the pad: the roulette the player
+// then watches (hud.c) is a picture of a decision already made, so a replay
+// cannot move. Never the same item twice running, and no shield for a ship
+// that has one up: the next item in the order the place may draw, with no
+// second draw.
+// HUNT: every pad an attack item, the same table for every place.
+static const uint8_t hunt_item_weight[FUN_ITEMS] = {
+	/* mine */ 10, /* gravity */ 4, /* shield */ 0, /* reflector */ 0, /* rocket */ 22,
+	/* turbo */ 0, /* missile */ 22, /* e-bolt */ 10, /* rev con */ 0, /* multi */ 8,
+	/* plasma */ 4, /* quake */ 4, /* thunder */ 0, /* autopilot */ 0,
+	/* hunter */ 0, /* overdrive */ 0, /* static */ 4, /* pulse */ 0, /* dart */ 12,
+};
+
+int weapon_get_fun_type(ship_t *ship) {
+	int rank = ship->position_rank;
+	int group = rank <= 1 ? 0 : rank <= 4 ? 1 : rank <= 8 ? 2 : rank <= 11 ? 3 : 4;
+	const uint8_t *w = race_hunt_rules() ? hunt_item_weight : fun_item_weight[group];
+	int chance = rand_int(0, 100);
+	int pick = 0;
+	for (int i = 0; i < FUN_ITEMS; i++) {
+		if (chance < w[i]) {
+			pick = i;
+			break;
+		}
+		chance -= w[i];
+	}
+	bool shielded = flags_is(ship->flags, SHIP_SHIELDED);
+	for (int tries = 0; tries < FUN_ITEMS; tries++) {
+		int type = fun_item_order[pick];
+		bool barred = w[pick] == 0 || type == ship->xl_last_weapon ||
+			(shielded && (type == WEAPON_TYPE_SHIELD || type == WEAPON_TYPE_REFLECTOR));
+		if (!barred) {
+			break;
+		}
+		pick = (pick + 1) % FUN_ITEMS;
+	}
+	ship->xl_last_weapon = fun_item_order[pick];
+	return fun_item_order[pick];
+}
+
+// THE ROULETTE: FUN_ROULETTE_TICKS changes of the slot's picture over
+// FUN_ROULETTE_TIME, quick at first and slowing, the last landing on the item
+// drawn. `left` is the seconds still to run.
+#define FUN_ROULETTE_TICKS 14
+int weapon_fun_roulette_tick(float left) {
+	float p = 1.0f - clamp(left / FUN_ROULETTE_TIME, 0.0f, 1.0f);
+	return (int)((float)FUN_ROULETTE_TICKS * (1.0f - (1.0f - p) * (1.0f - p)));
+}
+
+int weapon_fun_roulette_shown(int final_type, float left) {
+	if (left <= 0.0f) {
+		return final_type;
+	}
+	int at = 0;
+	for (int i = 0; i < FUN_ITEMS; i++) {
+		if (fun_item_order[i] == final_type) {
+			at = i;
+		}
+	}
+	// Every fifth item back from the one it lands on, so neighbours in the
+	// slot are unlike each other (5 and 19 share no factor).
+	int back = FUN_ROULETTE_TICKS - weapon_fun_roulette_tick(left);
+	return fun_item_order[((at - back * 5) % FUN_ITEMS + FUN_ITEMS) % FUN_ITEMS];
+}
+
+// A rival's attack under FUN (ship_ai_decide_attack, chance 48-63): the big
+// items when it is losing, a rocket when it is near the front - the pads'
+// own rule (fun_item_weight), for a ship that does not hold what it draws.
+int weapon_get_fun_attack_type(int rank, int chance) {
+	if (rank >= 9) {
+		return chance < 52 ? WEAPON_TYPE_MULTI : chance < 55 ? WEAPON_TYPE_QUAKE : chance < 57 ? WEAPON_TYPE_THUNDER :
+			chance < 58 ? WEAPON_TYPE_HUNTER : chance < 60 ? WEAPON_TYPE_STATIC : chance < 61 ? WEAPON_TYPE_REV_CON : WEAPON_TYPE_MISSILE;
+	}
+	if (rank >= 5) {
+		return chance < 52 ? WEAPON_TYPE_MISSILE : chance < 56 ? WEAPON_TYPE_EBOLT : chance < 58 ? WEAPON_TYPE_REV_CON :
+			chance < 60 ? WEAPON_TYPE_MULTI : chance < 61 ? WEAPON_TYPE_ROCKET : chance < 62 ? WEAPON_TYPE_DART : WEAPON_TYPE_QUAKE;
+	}
+	return chance < 54 ? WEAPON_TYPE_ROCKET : chance < 56 ? WEAPON_TYPE_DART : chance < 60 ? WEAPON_TYPE_MISSILE : WEAPON_TYPE_EBOLT;
+}
+
 // A rival's attack from just behind (ship_ai_decide_attack's bands 48-63):
 // 2097's forward weapons, in about their pickup proportions.
 int weapon_get_xl_attack_type(int chance) {
@@ -2566,7 +2936,7 @@ int weapon_get_xl_attack_type(int chance) {
 	if (chance < 56) { return WEAPON_TYPE_MISSILE; }
 	if (chance < 57) { return save.extra_weapons ? WEAPON_TYPE_MULTI : WEAPON_TYPE_MISSILE; }
 	if (chance < 59) { return WEAPON_TYPE_EBOLT; }
-	if (chance < 60) { return WEAPON_TYPE_PLASMA; }
+	if (chance < 60) { return race_fun_rules() ? WEAPON_TYPE_REV_CON : WEAPON_TYPE_PLASMA; }   // FUN: the plasma kills nobody there
 	if (chance < 62) { return WEAPON_TYPE_THUNDER; }
 	return WEAPON_TYPE_QUAKE;
 }
@@ -2582,10 +2952,12 @@ sfx_source_t weapon_voice(int type, sfx_source_t fallback) {
 	sfx_source_t v;
 	switch (type) {
 		case WEAPON_TYPE_GRAVITY:
+		case WEAPON_TYPE_FORCE_WALL:
 		case WEAPON_TYPE_MINE:         v = SFX_VOICE_MINES; break;
 		case WEAPON_TYPE_MULTI:
 		case WEAPON_TYPE_MISSILE:      v = SFX_VOICE_MISSILE; break;
 		case WEAPON_TYPE_ROCKET:
+		case WEAPON_TYPE_DART:
 		case WEAPON_TYPE_SUPER_ROCKET: v = SFX_VOICE_ROCKETS; break;
 		case WEAPON_TYPE_EBOLT:        v = SFX_VOICE_SHOCKWAVE; break;
 		case WEAPON_TYPE_QUAKE:        v = SFX_VOICE_QUAKE; break;
@@ -2665,7 +3037,10 @@ void weapon_update_plasma(weapon_t *self) {
 		sfx_play_at(SFX_EXPLOSION_2, self->position, vec3(0, 0, 0), 1);
 		self->active = false;
 		if (flags_not(ship->flags, SHIP_SHIELDED)) {
-			if (ship->pilot == g.pilot) {
+			if (ship_fun_hit(ship, self->owner, self->type)) {
+				// FUN: every hit is the one spin-out (ship.c)
+			}
+			else if (ship->pilot == g.pilot) {
 				ship->velocity = vec3_mulf(ship->velocity, 0.25f);
 				ship_pro_hit(ship, 0.25f);
 				ship->turn_rate_from_hit = rand_float(-0.2, 0.2);
@@ -2741,7 +3116,9 @@ void weapon_update_thunder(weapon_t *self) {
 		if (flags_is(s->flags, SHIP_ELIMINATED)) {
 			continue;
 		}
-		if (s == player) {
+		if (ship_fun_hit(s, owner, WEAPON_TYPE_THUNDER)) {
+		}
+		else if (s == player) {
 			s->velocity = vec3_mulf(s->velocity, -0.5f);
 			ship_pro_hit(s, 0.5f);
 			s->turn_rate_from_hit = rand_float(-0.15, 0.15);
@@ -2947,7 +3324,10 @@ void weapon_update_multi(weapon_t *self) {
 		sfx_play_at(SFX_EXPLOSION_1, self->position, vec3(0,0,0), 1);
 		self->active = false;
 		if (flags_not(ship->flags, SHIP_SHIELDED)) {
-			if (ship->pilot == g.pilot) {
+			if (ship_fun_hit(ship, self->owner, self->type)) {
+				// FUN: every hit is the one spin-out (ship.c)
+			}
+			else if (ship->pilot == g.pilot) {
 				ship->velocity = vec3_sub(ship->velocity, vec3_mulf(ship->velocity, 0.45));
 				ship_pro_hit(ship, 0.55f);
 				ship->angular_velocity.z += rand_float(-0.06, 0.06);
@@ -3097,7 +3477,9 @@ void weapon_update_gravity(weapon_t *self) {
 		// (a path rival is all but stopped by two) and 22. A ship caught in
 		// the blast and not struck takes about half of it.
 		float keep = direct ? WEAPON_GRAVITY_KEEP : 0.75f;
-		if (s->pilot == g.pilot) {
+		if (ship_fun_hit(s, self->owner, WEAPON_TYPE_GRAVITY)) {
+		}
+		else if (s->pilot == g.pilot) {
 			s->velocity = vec3_mulf(s->velocity, keep);
 			ship_pro_hit(s, keep);
 			camera_set_shake(&g.camera, CAMERA_SHAKE_LONG);
@@ -3112,6 +3494,422 @@ void weapon_update_gravity(weapon_t *self) {
 }
 
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// FUN'S NEW ITEMS (FUN_MODE.md session 5; the author, 29 Nov: "Go on to session 5").
+// Types 18-22, drawn at pads only under the FUN rules (fun_item_weight). A
+// hit from any of them is the one spin-out (ship_fun_hit); fired under other
+// rules by a harness they slow a ship as a thunder bomb does. No random
+// number is drawn by any of them, so a replay cannot move.
+
+static bool weapon_fun_open(ship_t *s) {
+	return flags_is(s->flags, SHIP_RACING) && flags_not(s->flags, SHIP_SHIELDED | SHIP_ELIMINATED) && s->fun_immune <= 0.0f && s->fun_overdrive <= 0.0f;
+}
+
+static void weapon_fun_strike(ship_t *s, ship_t *owner, int type) {
+	race_note_event(RACE_EV_HIT, s->pilot, owner->pilot, 1.0f);
+	weapon_note_grudge(s, owner);
+	if (flags_is(s->flags, SHIP_SHIELDED)) {
+		shields_note_hit(s->pilot, s->position);
+		return;
+	}
+	if (ship_fun_hit(s, owner, type)) {
+	}
+	else if (s->pilot == g.pilot) {
+		s->velocity = vec3_mulf(s->velocity, 0.5f);
+		ship_pro_hit(s, 0.5f);
+		camera_set_shake(&g.camera, CAMERA_SHAKE_LONG);
+	}
+	else {
+		s->speed *= 0.5f;
+	}
+	damage_note_hit(s->pilot);
+}
+
+static void weapon_fun_blast(vec3_t at, section_t *section, vec3_t carry, float size) {
+	vec3_t up = section ? track_section_get_base_face(section)->normal : vec3(0, -1, 0);
+	if (explosions_wanted()) {
+		explosions_spawn(at, up, carry, size);
+	}
+	else {
+		for (int p = 0; p < 32; p++) {
+			vec3_t v = vec3(rand_cosmetic_float(-512, 512), rand_cosmetic_float(-512, 512), rand_cosmetic_float(-512, 512));
+			particles_spawn(at, PARTICLE_TYPE_FIRE, v, 256);
+		}
+	}
+}
+
+// THE HUNTER. It does not fly as a projectile: it rides the road's own line,
+// six metres over where ships fly, at 500 m/s, to whoever is FIRST when it
+// gets there (the owner aside) - so it cannot meet a wall, and it finds the
+// leader half a lap away in a few seconds. Within 64 m it leaves the road and
+// CIRCLES its target for 1.1 s, closing in, then strikes: the target and any
+// ship within 20 m spin out. A shield or an OVERDRIVE stops it, a PULSE fired
+// within 70 m destroys it; a guard does not. It is aimed at its target from
+// the moment it is fired, so weapons_incoming gives the leader the alarm all
+// the way. Drawn as a red bolt (weapons_bolts, ZAP_KIND_HUNTER).
+static ship_t *weapon_hunter_target(weapon_t *self) {
+	ship_t *best = NULL;
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		if (s == self->owner || flags_is(s->flags, SHIP_ELIMINATED) || flags_not(s->flags, SHIP_RACING)) {
+			continue;
+		}
+		if (!best || s->position_rank < best->position_rank) {
+			best = s;
+		}
+	}
+	return best;
+}
+
+static void weapon_hunter_strike(weapon_t *self) {
+	ship_t *t = self->target, *owner = self->owner;
+	self->active = false;
+	weapon_fun_blast(t->position, t->section, vec3_mulf(t->velocity, 0.5f), 1.4f);
+	sfx_play_at(SFX_EXPLOSION_1, t->position, vec3(0, 0, 0), 1);
+	vec3_t at = t->position;
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		if (s == owner || flags_is(s->flags, SHIP_ELIMINATED) || vec3_len(vec3_sub(s->position, at)) > FUN_HUNTER_BLAST) {
+			continue;
+		}
+		if (autopilot_weapon_debug()) {
+			printf("fun: t=%.2f HUNTER from p%d strikes p%d (place %d)%s%s\n", autopilot_race_seconds(), owner->pilot, s->pilot, s->position_rank,
+				s == t ? "" : " in its blast", weapon_fun_open(s) ? "" : " (shielded or immune, no effect)");
+		}
+		weapon_fun_strike(s, owner, WEAPON_TYPE_HUNTER);
+	}
+	if (t == &g.ships[g.pilot] || owner == &g.ships[g.pilot]) {
+		lights_pulse(LIGHTS_ALL, lights_rgb(1.0f, 0.1f, 0.05f), 0.5f);
+	}
+}
+
+void weapon_update_hunter(weapon_t *self) {
+	float dt = system_tick();
+	vec3_t from = self->position;
+	ship_t *t = self->burst_count ? self->target : weapon_hunter_target(self);
+	if (self->timer <= 0 || !t || flags_is(t->flags, SHIP_ELIMINATED) || dt <= 0.0f) {
+		self->active = self->timer > 0 && t && flags_not(t->flags, SHIP_ELIMINATED);
+		return;
+	}
+	self->target = t;
+	if (!self->burst_count) {
+		vec3_t to = vec3_sub(t->position, self->position);
+		float dist = vec3_len(to);
+		// Level with its target along the lap but not near it: the target is
+		// on a BRANCH and the hunter on the main line beside it (Stanza Inter:
+		// it flew a whole lap, 428 sections, before the fallback below found
+		// the leader). It leaves the road there.
+		bool level = self->section && t->section && self->quake_step > 0 && abs(self->section->num - t->section->num) <= 1;
+		if (dist < FUN_HUNTER_REACH || level) {
+			self->burst_count = 1;
+			self->trail_spawn_timer = 0;
+			if (autopilot_weapon_debug()) {
+				printf("fun: t=%.2f HUNTER from p%d reaches p%d (place %d) after %d sections\n", autopilot_race_seconds(), self->owner->pilot,
+					t->pilot, t->position_rank, self->quake_step);
+			}
+		}
+		else if (self->quake_step > g.track.section_count + 30) {
+			// A lap of road and it has not come within reach (its target is
+			// on a branch the main line passes wide of): straight at it.
+			vec3_t d = vec3_mulf(to, 1.0f / dist);
+			self->position = vec3_add(self->position, vec3_mulf(d, FUN_HUNTER_SPEED * dt));
+		}
+		else {
+			float budget = FUN_HUNTER_SPEED * dt;
+			for (int k = 0; k < 12 && budget > 0.0f && self->section && self->section->next; k++) {
+				section_t *nx = self->section->next;
+				vec3_t p = vec3_add(track_section_flight_point(nx), vec3_mulf(track_section_get_base_face(nx)->normal, FUN_HUNTER_UP));
+				vec3_t d = vec3_sub(p, self->position);
+				float len = vec3_len(d);
+				if (len <= budget) {
+					self->position = p;
+					self->section = nx;
+					self->quake_step++;
+					budget -= len;
+				}
+				else {
+					self->position = vec3_add(self->position, vec3_mulf(d, budget / len));
+					budget = 0.0f;
+				}
+			}
+		}
+	}
+	else {
+		self->trail_spawn_timer += dt;
+		float c = fminf(self->trail_spawn_timer / FUN_HUNTER_CIRCLE, 1.0f), a = self->trail_spawn_timer * 11.0f;
+		vec3_t up = t->section ? track_section_get_base_face(t->section)->normal : vec3(0, -1, 0);
+		float r = 700.0f * (1.0f - 0.6f * c), h = 1400.0f * (1.0f - 0.8f * c);
+		self->position = vec3_add(vec3_add(t->position, vec3_mulf(up, h)),
+			vec3_add(vec3_mulf(t->dir_right, cosf(a) * r), vec3_mulf(t->dir_forward, sinf(a) * r)));
+		self->section = t->section;
+		if (self->trail_spawn_timer >= FUN_HUNTER_CIRCLE) {
+			weapon_hunter_strike(self);
+		}
+	}
+	// (Its velocity, in the projectiles' units: weapons_incoming's closing
+	// speed and the bolt's direction read it. Its acceleration stays zero, so
+	// the projectile step never moves it or tests it against a wall.)
+	self->velocity = vec3_mulf(vec3_sub(self->position, from), 1.0f / (30.0f * dt));
+	if (self->active && zaps_wanted()) {
+		zap_trail_lay(from, self->position, dt, self->trail_seed, ZAP_KIND_HUNTER, &self->trail_count, &self->trail_owed);
+	}
+}
+
+bool weapon_fire_hunter(ship_t *ship) {
+	weapon_t *self = weapon_init(ship);
+	if (!self) {
+		return false;
+	}
+	self->type = WEAPON_TYPE_HUNTER;
+	self->timer = FUN_HUNTER_LIFE;
+	self->update_func = weapon_update_hunter;
+	self->trail_seed = zaps_wanted() ? trails_seed() : 0;
+	self->position = vec3_add(ship->position, vec3_mulf(track_section_get_base_face(ship->section)->normal, FUN_HUNTER_UP));
+	self->target = weapon_hunter_target(self);
+	self->quake_step = 0;
+	if (ship->pilot == g.pilot) {
+		sfx_t *sfx = sfx_play(SFX_MISSILE_FIRE);
+		if (sfx) {
+			sfx->pitch = 0.6f;
+		}
+	}
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f HUNTER fired by p%d (place %d) at p%d (place %d)\n", autopilot_race_seconds(), ship->pilot, ship->position_rank,
+			self->target ? self->target->pilot : -1, self->target ? self->target->position_rank : 0);
+	}
+	return true;
+}
+
+// HUNTERS in flight, for anything that wants to show one coming (the map,
+// the HUD): how many are aimed at `ship`.
+int weapons_hunters_at(ship_t *ship) {
+	int n = 0;
+	for (int i = 0; i < weapons_active; i++) {
+		n += weapons[i].active && weapons[i].type == WEAPON_TYPE_HUNTER && weapons[i].target == ship;
+	}
+	return n;
+}
+
+// OVERDRIVE: seven seconds in which nothing spins the ship out (ship_fun_hit),
+// its thrust - and so its top speed - is 1.3 times itself (ship_player.c), and
+// any ship it touches spins out (ship_collide_with_ship). It ends a spin it
+// is fired in. The player's own in practice: a rival does not hold what a pad
+// gives it.
+bool weapon_fire_overdrive(ship_t *ship) {
+	ship->fun_overdrive = FUN_OVERDRIVE_TIME;
+	ship->fun_spin = 0;
+	ship->velocity = vec3_add(ship->velocity, vec3_mulf(ship->dir_forward, WEAPON_TURBO_THRUST * 0.5f));
+	ship_fun_bounce(ship, 0.0f, 6.0f);
+	if (ship->pilot == g.pilot) {
+		sfx_t *sfx = sfx_play(SFX_FUN_POWER);
+		if (sfx) {
+			sfx->volume = 0.7f;
+		}
+		lights_pulse(LIGHTS_ALL, lights_rgb(1.0f, 0.85f, 0.0f), 0.5f);
+		camera_note_boost(&g.camera);
+	}
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f p%d OVERDRIVE for %.0f s\n", autopilot_race_seconds(), ship->pilot, FUN_OVERDRIVE_TIME);
+	}
+	return true;
+}
+
+// STATIC: a controller, as the multi-missile's salvo is. Every quarter second
+// it strikes the ship one place further up the field, from the place ahead of
+// its owner to the leader: a spin-out, and the item in the ship's hand is
+// lost. A shielded or immune ship keeps both. Places change while it runs, so
+// a ship can be passed over; none is struck twice (it is immune by then).
+void weapon_update_static(weapon_t *self) {
+	self->position = self->owner->position;
+	if (self->burst_count < 1 || self->timer <= 0) {
+		self->active = false;
+		return;
+	}
+	self->trail_spawn_timer += system_tick();
+	if (self->trail_spawn_timer < FUN_STATIC_GAP) {
+		return;
+	}
+	self->trail_spawn_timer -= FUN_STATIC_GAP;
+	int place = self->burst_count--;
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		if (s == self->owner || s->position_rank != place || flags_is(s->flags, SHIP_ELIMINATED) || flags_not(s->flags, SHIP_RACING)) {
+			continue;
+		}
+		bool open = weapon_fun_open(s);
+		if (autopilot_weapon_debug()) {
+			printf("fun: t=%.2f STATIC from p%d strikes p%d (place %d)%s%s\n", autopilot_race_seconds(), self->owner->pilot, s->pilot, place,
+				open ? "" : " (shielded or immune, no effect)", open && s->weapon_type != WEAPON_TYPE_NONE ? ", its item is lost" : "");
+		}
+		fun_static_bolt(s->position, self->trail_seed + (uint32_t)place * 7919u);
+		if (zaps_wanted()) {
+			zaps_burst(s->position, vec3_mulf(s->velocity, 0.5f), self->trail_seed + (uint32_t)place, ZAP_KIND_EBOLT);
+		}
+		sfx_play_at(SFX_FUN_ZAP, s->position, vec3(0, 0, 0), 1);
+		weapon_fun_strike(s, self->owner, WEAPON_TYPE_STATIC);
+		if (open && s->weapon_type != WEAPON_TYPE_NONE) {
+			s->weapon_type = WEAPON_TYPE_NONE;
+			s->fun_roulette = 0;
+			ship_weapon_bank_sync(s);
+		}
+		if (s == &g.ships[g.pilot]) {
+			lights_pulse(LIGHTS_ALL, lights_rgb(0.8f, 0.9f, 1.0f), 0.5f);
+		}
+	}
+}
+
+bool weapon_fire_static(ship_t *ship) {
+	weapon_t *self = weapon_init(ship);
+	if (!self) {
+		return false;
+	}
+	self->type = WEAPON_TYPE_STATIC;
+	self->timer = 10.0f;
+	self->update_func = weapon_update_static;
+	self->burst_count = ship->position_rank - 1;      // the place just ahead, first
+	self->trail_spawn_timer = FUN_STATIC_GAP;         // and at once
+	self->trail_seed = zaps_wanted() ? trails_seed() : 0;
+	if (ship->pilot == g.pilot) {
+		sfx_play(SFX_EBOLT);
+	}
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f STATIC fired by p%d in place %d: %d ships ahead\n", autopilot_race_seconds(), ship->pilot, ship->position_rank, self->burst_count);
+	}
+	return true;
+}
+
+// PULSE: the thunder bomb re-made, and the hunter's answer. At once, with no
+// record of its own: every shot in flight within 70 m that is not the firer's
+// - a hunter included, circling or on its way past - is destroyed, and every
+// ship within 40 m spins out.
+bool weapon_fire_pulse(ship_t *ship) {
+	int shots = 0, ships = 0;
+	for (int i = 0; i < weapons_active; i++) {
+		weapon_t *w = &weapons[i];
+		bool flying = w->acceleration.x != 0 || w->acceleration.z != 0 || w->type == WEAPON_TYPE_HUNTER;
+		if (!w->active || w->owner == ship || !flying || w->update_func == weapon_update_wait_for_delay ||
+			vec3_len(vec3_sub(w->position, ship->position)) > FUN_PULSE_SHOTS) {
+			continue;
+		}
+		if (autopilot_weapon_debug()) {
+			printf("fun: t=%.2f PULSE from p%d destroys type %d from p%d\n", autopilot_race_seconds(), ship->pilot, w->type, w->owner ? w->owner->pilot : -1);
+		}
+		weapon_fun_blast(w->position, w->section, vec3(0, 0, 0), 0.7f);
+		w->acceleration = vec3(0, 0, 0);
+		w->update_func = weapon_update_unconfigured;
+		w->active = false;
+		shots++;
+	}
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		if (s == ship || flags_is(s->flags, SHIP_ELIMINATED) || vec3_len(vec3_sub(s->position, ship->position)) > FUN_PULSE_SHIPS) {
+			continue;
+		}
+		if (autopilot_weapon_debug()) {
+			printf("fun: t=%.2f PULSE from p%d hits p%d%s\n", autopilot_race_seconds(), ship->pilot, s->pilot,
+				weapon_fun_open(s) ? "" : " (shielded or immune, no effect)");
+		}
+		weapon_fun_strike(s, ship, WEAPON_TYPE_PULSE);
+		ships++;
+	}
+	fun_pulse_ring(ship->pilot);
+	if (zaps_wanted()) {
+		zaps_burst(ship->position, vec3_mulf(ship->velocity, 0.5f), trails_seed(), ZAP_KIND_EBOLT);
+	}
+	sfx_t *zap = sfx_play_at(SFX_FUN_ZAP, ship->position, vec3(0, 0, 0), 1);
+	if (zap) {
+		zap->pitch = 0.7f;
+	}
+	if (ship->pilot == g.pilot) {
+		lights_pulse(LIGHTS_ALL, lights_rgb(0.1f, 0.9f, 1.0f), 0.5f);
+	}
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f PULSE fired by p%d: %d shots destroyed, %d ships in its ring\n", autopilot_race_seconds(), ship->pilot, shots, ships);
+	}
+	return true;
+}
+
+// THE DART: one rocket that BOUNCES off the walls, FUN_DART_BOUNCES times, where a
+// rocket goes off on the first it meets. Its flight and its hit are the
+// rocket's (weapon_update_rocket); the bounce is taken where the projectile
+// step would have exploded it (weapons_update).
+bool weapon_fire_dart(ship_t *ship) {
+	weapon_t *self = weapon_init(ship);
+	if (!self) {
+		return false;
+	}
+	self->type = WEAPON_TYPE_DART;
+	self->timer = WEAPON_ROCKET_DURATION * 1.5f;
+	self->model = weapon_assets.rocket;
+	self->update_func = weapon_update_rocket;
+	self->trail_particle = PARTICLE_TYPE_SMOKE;
+	self->track_hit_particle = PARTICLE_TYPE_FIRE_WHITE;
+	self->ship_hit_particle = PARTICLE_TYPE_FIRE;
+	self->trail_seed = trails_wanted() ? trails_seed() : 0;
+	self->drag = 0.03125;
+	self->burst_count = FUN_DART_BOUNCES;
+	self->dart_last = 1e9f;
+	self->dart_rub = 0;
+	weapon_set_trajectory(self);
+	if (ship->pilot == g.pilot) {
+		sfx_play(SFX_MISSILE_FIRE);
+	}
+	return true;
+}
+
+static bool weapon_dart_bounces(weapon_t *self) {
+	if (self->type != WEAPON_TYPE_DART || self->burst_count <= 0) {
+		return false;
+	}
+	// EVERY face it is inside is answered at once (30 Nov): a corner - the
+	// road and a wall, or two walls of a bend - used to cost two bounces in one
+	// step, and three were gone within a second. Its velocity and its motor
+	// are mirrored in each, the bounce a little soft (FUN_DART_RESTITUTION) so
+	// it zig-zags down the road rather than across it, and it is set back
+	// outside. Skimming the ROAD is free; only a wall spends a bounce.
+	track_face_t *face = g.track.faces + self->section->face_start;
+	bool any = false, wall = false;
+	for (int i = 0; i < self->section->face_count; i++, face++) {
+		float d = vec3_distance_to_plane(self->position, face->tris[0].vertices[0].pos, face->normal);
+		if (d >= 0.0f) {
+			continue;
+		}
+		vec3_t n = face->normal;
+		float vn = vec3_dot(self->velocity, n), an = vec3_dot(self->acceleration, n);
+		if (vn < 0.0f) {
+			self->velocity = vec3_sub(self->velocity, vec3_mulf(n, (1.0f + FUN_DART_RESTITUTION) * vn));
+		}
+		if (an < 0.0f) {
+			self->acceleration = vec3_sub(self->acceleration, vec3_mulf(n, (1.0f + FUN_DART_RESTITUTION) * an));
+		}
+		self->position = vec3_add(self->position, vec3_mulf(n, 40.0f - d));
+		any = true;
+		wall = wall || flags_not(face->flags, FACE_TRACK_BASE);
+	}
+	if (!any) {
+		return false;
+	}
+	// A wall touched again within FUN_DART_GAP of the last bounce is the same
+	// bounce - a corner, or the next step still against it - and costs nothing;
+	// one held against a wall that long is wedged, and goes off.
+	if (wall) {
+		if (self->dart_last - self->timer >= FUN_DART_GAP) {
+			self->burst_count--;
+			self->dart_last = self->timer;
+			self->dart_rub = 0;
+			sfx_play_at(SFX_IMPACT, self->position, vec3(0, 0, 0), 1);
+		}
+		else if (++self->dart_rub > 40) {
+			return false;
+		}
+	}
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f DART from p%d bounces at section %d%s, %d left\n", autopilot_race_seconds(), self->owner ? self->owner->pilot : -1,
+			self->section->num, wall ? "" : " (road)", self->burst_count);
+	}
+	return true;
+}
 
 int weapon_get_random_type(int type_class) {
 	if (type_class == WEAPON_CLASS_ANY) {

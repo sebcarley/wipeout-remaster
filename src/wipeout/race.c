@@ -35,6 +35,8 @@
 #include "lights.h"
 #include "ship_player.h"
 
+int race_vector_palette_row(void);   // below, with race_fun_rules
+
 #define ATTRACT_DURATION 60.0
 
 static bool is_paused = false;
@@ -123,7 +125,7 @@ static void race_zone_apply_look(void) {
 		static const int zone_looks[10] = { 0, 1 | 32, 2, 4 | 64, 3 | 16, 0 | 32, 1, 2 | 16, 3, 4 | 64 };
 		// RAINBOW++ chosen (17 Nov, RAINBOW_PLUS_PLUS.md): the zones still
 		// deal and fade their palettes, and every one keeps RAINBOW++ on.
-		int plus = save.vector_palette == VECTOR_PALETTE_RAINBOW_PLUS_PLUS ? 128 : 0;
+		int plus = race_vector_palette_row() == VECTOR_PALETTE_RAINBOW_PLUS_PLUS ? 128 : 0;
 		render_set_vector_palette(zone_looks[g.zone % 10] | plus);
 		if (autopilot_weapon_debug()) {
 			printf("vector: zone %d takes palette %d\n", g.zone, zone_looks[g.zone % 10] | plus);
@@ -1047,6 +1049,8 @@ static bool race_rewound = false;
 static bool race_was_boosted = false;   // PILOT PACE over HONEST at any step: no records
 static pilot_points_t champ_awarded[MAX_PILOTS];   // what race_end awarded (race_points_take_back)
 static int champ_awarded_len = 0;
+static char *series_done_text[10];
+static float harness_cup_wait = 0;   // WIPEOUT_FUN_CUP: seconds until the next round loads
 
 void race_note_boosted(void) {
 	race_was_boosted = true;
@@ -1060,7 +1064,9 @@ bool race_boosted(void) {
 // replay or best zone (24 Nov, EXPLOITS_AND_CHEATS.md A2 - the last four
 // checked only the boost until then).
 bool race_record_barred(void) {
-	return race_was_boosted || race_rewound;
+	// (FUN keeps its own since session 11: race_highscores, and the splits,
+	// ghost and best-replay files carry its name.)
+	return race_was_boosted || race_rewound || race_hunt_rules() || race_fun_mission_active();   // a HUNT is no race against the clock
 }
 static double rewind_flash_t0 = -10.0;
 
@@ -1350,6 +1356,19 @@ static void race_set_time_of_day(const content_pack_t *pack, uint32_t hash) {
 	// The race pages' light (MIDNIGHT / NOON / DUSK) over the save's row.
 	if (race_light_time_of_day() >= 0) {
 		t = race_light_time_of_day();
+	}
+	// FUN'S SKIES ARE EACH CIRCUIT'S OWN (the author, 29 Nov: skies "per circuit"):
+	// with no light chosen on the race pages a FUN race takes its circuit's
+	// (0 NOON, 1 MORNING, 2 EVENING, 3 NIGHT; -1 the circuit's default) -
+	// Altima its aurora night, Karbonis a storybook noon, Terramax a MORNING
+	// (its rainbow is a true one, opposite the sun, and at noon the sun is too
+	// high for any to stand above the horizon), Arridos, Korodera and Firestar
+	// a low sun. WipEout's seven for now.
+	else if (race_fun_rules() && race_track_game() == 0 && g.circut >= 0 && g.circut < 7) {
+		static const int fun_sky[7] = { 3, 0, 1, 2, 2, -1, 2 };
+		if (fun_sky[g.circut] >= 0) {
+			t = fun_sky[g.circut];
+		}
 	}
 	int moods = pack && pack->moods ? pack->moods : 0xf;
 	// THE VECTOR LOOK RACES AT NIGHT (the author, 24 Oct: "all vector tracks at
@@ -1897,7 +1916,7 @@ static int race_vector_mix_palette(int lap) {
 }
 
 static void race_vector_mix_update(void) {
-	if (save.vector_palette != VECTOR_PALETTE_MIX_UP || g.race_type == RACE_TYPE_ZONE) {
+	if (race_vector_palette_row() != VECTOR_PALETTE_MIX_UP || g.race_type == RACE_TYPE_ZONE) {
 		return;
 	}
 	int lap = max(g.ships[g.pilot].max_lap, 0);
@@ -1938,10 +1957,11 @@ static void race_roll_sky_events(void) {
 	vector_hud_random = (int)(((seed ^ 0x5bd1e995u) * 0x9e3779b1u) >> 31);
 	// The save's palette, or the class's (VENOM PHOSPHOR, RAPIER AMBER).
 	vector_mix_seed = seed;
-	render_set_vector_palette(save.vector_palette == VECTOR_PALETTE_MIX_UP ? race_vector_mix_palette(0)
-		: save.vector_palette == VECTOR_PALETTE_RAINBOW_PLUS ? VECTOR_VALUE_RAINBOW_PLUS
-		: save.vector_palette == VECTOR_PALETTE_RAINBOW_PLUS_PLUS ? VECTOR_VALUE_RAINBOW_PLUS_PLUS
-		: save.vector_palette > 0 ? save.vector_palette - 1 : g.race_class);
+	int vrow = race_vector_palette_row();
+	render_set_vector_palette(vrow == VECTOR_PALETTE_MIX_UP ? race_vector_mix_palette(0)
+		: vrow == VECTOR_PALETTE_RAINBOW_PLUS ? VECTOR_VALUE_RAINBOW_PLUS
+		: vrow == VECTOR_PALETTE_RAINBOW_PLUS_PLUS ? VECTOR_VALUE_RAINBOW_PLUS_PLUS
+		: vrow > 0 ? vrow - 1 : g.race_class);
 	race_set_time_of_day(pack, (seed * 0x9e3779b1u) >> 7);
 	float cx = 0, cz = 0;
 	for (int i = 0; i < g.track.section_count; i++) {
@@ -2111,6 +2131,151 @@ int race_is_wo3(void) {
 // THE THREE-GAME MIX (5 Nov): the weapons + HUD and the ships are choices of
 // their own now (race.h), settled in race_init.
 static int race_rules = 0, race_ship = 0, race_team = 0;
+static bool race_hunt = false;
+static bool race_fun = false;   // FUN, over 2097's rules (race_fun_rules)
+
+// FUN'S MISSION CARDS (FUN_MODE.md 4.10, session 13). Five kinds by six
+// circuits. Every card is a short FUN race against the field in VENOM, so
+// the same ship and rules as everything else, and one number at the end:
+//   SPRINT     the race time over the laps (lower)
+//   HOOP RUN   boost hoops flown, as a share of the circuit's (higher)
+//   TOP SHOT   hits landed (higher)
+//   CLEAN RUN  spin-outs taken with everyone fighting everyone (lower)
+//   CLIMB      the place at the line, from the back of the grid (lower)
+// A card not finished inside its time limit scores nothing. The thresholds
+// were set from PILOT+ flying each card (FUN_MODE.md section 10).
+static const fun_mission_t fun_missions[FUN_MISSIONS] = {
+#include "fun_missions.inc"
+};
+static const char *fun_mission_kind_name[FUN_MISSION_KINDS] = {"SPRINT", "HOOP RUN", "TOP SHOT", "CLEAN RUN", "CLIMB"};
+static float mission_score = 0;
+static int mission_medal = 0;
+static bool mission_done = false, mission_finished = false;
+static char mission_line[2][72];
+
+const fun_mission_t *race_fun_mission(int index) {
+	return (index >= 0 && index < FUN_MISSIONS) ? &fun_missions[index] : NULL;
+}
+
+const char *race_fun_mission_name(int index) {
+	static char name[48];
+	const fun_mission_t *m = race_fun_mission(index);
+	if (!m) {
+		return "";
+	}
+	snprintf(name, sizeof(name), "%s %s", fun_mission_kind_name[m->kind], race_track_title(m->track));
+	return name;
+}
+
+static void mission_number(char *out, size_t n, const fun_mission_t *m, float v) {
+	if (m->kind == FUN_MISSION_SPRINT) {
+		snprintf(out, n, "%d:%04.1f", (int)(v / 60.0f), fmodf(v, 60.0f));
+	}
+	else if (m->kind == FUN_MISSION_HOOPS) {
+		snprintf(out, n, "%d PERCENT", (int)(v * 100.0f + 0.5f));
+	}
+	else {
+		snprintf(out, n, "%d", (int)(v + 0.5f));
+	}
+}
+
+const char *race_fun_mission_goal(int index) {
+	static char goal[96];
+	static const char *ask[FUN_MISSION_KINDS] = {"RACE TIME UNDER", "FLY THE BOOST HOOPS:", "LAND HITS:", "SPIN OUT NO MORE THAN", "FINISH IN PLACE"};
+	const fun_mission_t *m = race_fun_mission(index);
+	if (!m) {
+		return "";
+	}
+	char b[20], s[20], gd[20];
+	mission_number(b, sizeof(b), m, m->medal[0]);
+	mission_number(s, sizeof(s), m, m->medal[1]);
+	mission_number(gd, sizeof(gd), m, m->medal[2]);
+	snprintf(goal, sizeof(goal), "%s %s. SILVER %s. GOLD %s", ask[m->kind], b, s, gd);
+	return goal;
+}
+
+int race_fun_mission_active(void) {
+	return (race_fun && g.fun_mission > 0 && g.fun_mission <= FUN_MISSIONS) ? g.fun_mission : 0;
+}
+
+bool race_fun_melee(void) {
+	return race_hunt || (race_fun_mission_active() && fun_missions[g.fun_mission - 1].kind == FUN_MISSION_CLEAN);
+}
+
+int race_fun_mission_medal_for(int index, float score) {
+	const fun_mission_t *m = race_fun_mission(index);
+	int medal = 0;
+	for (int i = 0; m && i < 3; i++) {
+		if (m->lower ? score <= m->medal[i] : score >= m->medal[i]) {
+			medal = i + 1;
+		}
+	}
+	return medal;
+}
+
+float race_fun_mission_score_now(void) {
+	const fun_mission_t *m = race_fun_mission(g.fun_mission - 1);
+	ship_t *me = &g.ships[g.pilot];
+	if (!m) {
+		return 0;
+	}
+	switch (m->kind) {
+		case FUN_MISSION_SPRINT: return g.race_time;
+		case FUN_MISSION_HOOPS: return (float)me->fun_hoops_made / (float)max(1, fun_hoops_count() * NUM_LAPS);
+		case FUN_MISSION_HITS: return me->fun_hits_made;
+		case FUN_MISSION_CLEAN: return me->fun_spins;
+		default: return me->position_rank;
+	}
+}
+
+const char *race_fun_mission_result(int line) {
+	return (mission_done && line >= 0 && line < 2) ? mission_line[line] : "";
+}
+
+void race_fun_mission_begin(int index) {
+	g.fun_mission = clamp(index, 0, FUN_MISSIONS - 1) + 1;
+	g.rules_game = 4;
+	g.race_type = RACE_TYPE_SINGLE;
+	g.highscore_tab = HIGHSCORE_TAB_RACE;
+	g.champ_series = 0;
+	g.ship_game = 0;
+	g.field_mix = false;
+	g.race_light = 0;
+}
+
+// The card's race, settled at the end: the score, the medal, the save.
+static void race_fun_mission_end(bool finished) {
+	int index = g.fun_mission - 1;
+	const fun_mission_t *m = race_fun_mission(index);
+	if (!m || mission_done) {
+		return;
+	}
+	static const char *medal_name[4] = {"NO MEDAL", "BRONZE", "SILVER", "GOLD"};
+	mission_done = true;
+	mission_finished = finished;
+	mission_score = race_fun_mission_score_now();
+	// A card is its whole race: unfinished, it has no score - except TOP SHOT
+	// and HOOP RUN, which count what was done in the time.
+	bool counts = finished || m->kind == FUN_MISSION_HITS || m->kind == FUN_MISSION_HOOPS;
+	mission_medal = counts ? race_fun_mission_medal_for(index, mission_score) : 0;
+	char num[20];
+	mission_number(num, sizeof(num), m, mission_score);
+	snprintf(mission_line[0], sizeof(mission_line[0]), "%s   %s", race_fun_mission_name(index), counts ? num : "NOT FINISHED");
+	if (mission_medal < 3) {
+		char next[20];
+		mission_number(next, sizeof(next), m, m->medal[mission_medal]);
+		snprintf(mission_line[1], sizeof(mission_line[1]), "%s   %s AT %s", medal_name[mission_medal], medal_name[mission_medal + 1], next);
+	}
+	else {
+		snprintf(mission_line[1], sizeof(mission_line[1]), "GOLD");
+	}
+	if (mission_medal > save.fun_medals[index] && !race_was_boosted && !race_rewound) {
+		save.fun_medals[index] = (uint8_t)mission_medal;
+		save.is_dirty = true;
+	}
+	printf("mission: %d %s score %.2f %s medal %d (%s) targets %.2f %.2f %.2f\n", index + 1, race_fun_mission_name(index), mission_score,
+		finished ? "finished" : "TIMED OUT", mission_medal, medal_name[mission_medal], m->medal[0], m->medal[1], m->medal[2]);
+}  // HUNT, FUN's battle (race_hunt_rules)
 
 // WHAT A RACE STILL LOADS AFTER ITS HULLS, as texture sizes in the order they
 // are made, for render_atlas_fits. This was a count of cells kept spare (740
@@ -2152,6 +2317,10 @@ static int race_later_textures(uint16_t *sizes) {
 		LATER(252, 37, 1);
 		LATER(40, 16, 13);   // nine from the dump, four drawn (hud.c)
 	}
+	// FUN's CARTOON HUD's typeface (hud_load_fun).
+	if (race_fun) {
+		LATER(1280, 480, 2);   // and its item icons
+	}
 	LATER(64, 64, 16);
 	LATER(128, 128, 4);
 	LATER(256, 256, 2);
@@ -2161,6 +2330,97 @@ static int race_later_textures(uint16_t *sizes) {
 
 bool race_xl_rules(void) {
 	return race_rules != 0;
+}
+
+// FUN (FUN_MODE.md, 29 Nov): a fourth RULES choice, built ON 2097's rules -
+// so race_rules is 1 and everything that asks "2097?" answers as it does
+// there (twelve ships, pickups by place, its HUD and announcer) - with this
+// flag over it: no energy and nobody eliminated (race_has_energy), every hit
+// a spin-out (ship_fun_hit), a quick rescue. g.rules_game 4 in the menus and
+// a replay file, WIPEOUT_RULES_GAME=3 under the harness. It needs 2097's
+// data on disk; without it the race is WipEout's own, as any 2097 choice is.
+bool race_fun_rules(void) {
+	return race_fun;
+}
+
+// HUNT (FUN_MODE.md 4.10, session 12): FUN's battle. The whole field laps the
+// circuit for three minutes with three CELLS each; every pad is an attack
+// item; a hit costs a cell, and a ship with none is out (2097's elimination:
+// it explodes and is ranked behind everyone still flying, later out ahead of
+// earlier). The standings are by cells, then hits made. It ends at the clock,
+// when one ship is left, or three seconds after the player goes out.
+// g.rules_game 5 in the menus and a replay file, WIPEOUT_RULES_GAME=4 under
+// the harness. A single race only.
+bool race_hunt_rules(void) {
+	return race_hunt;
+}
+
+int race_hunt_cells(void) {
+	return clamp(autopilot_fun_hunt_cells(), 1, 9);
+}
+
+float race_hunt_left(void) {
+	float len = fmaxf(autopilot_fun_hunt_time(), 10.0f);
+	return g.fun_hunt_t0 < 0.0f ? len : fmaxf(0.0f, len - (g.fun_clock - g.fun_hunt_t0));
+}
+
+static void race_hunt_report(int flying) {
+	if (!autopilot_weapon_debug()) {
+		return;
+	}
+	printf("hunt: OVER after %.1f s, %d flying\n", g.fun_clock - g.fun_hunt_t0, flying);
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[g.race_ranks[i].pilot];
+		printf("hunt: place %d p%d points %d knock-outs %d hits %d\n", i + 1, s->pilot, s->fun_points, s->fun_knocks, s->fun_hits_made);
+	}
+}
+
+// A mission's time limit: a card is 150 s a lap at most, then it is over.
+static void race_fun_mission_step(void) {
+	ship_t *me = &g.ships[g.pilot];
+	if (!race_fun_mission_active() || mission_done || flags_not(me->flags, SHIP_RACING) || g.fun_hunt_t0 < 0.0f) {
+		return;
+	}
+	if (g.fun_clock - g.fun_hunt_t0 > 150.0f * NUM_LAPS) {
+		race_fun_mission_end(false);
+		race_end();
+	}
+}
+
+// Once a simulation step: the clock and the last ship flying.
+static void race_hunt_step(void) {
+	ship_t *me = &g.ships[g.pilot];
+	if (!race_hunt || flags_not(me->flags, SHIP_RACING) || g.fun_hunt_t0 < 0.0f) {
+		return;
+	}
+	int flying = 0;
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		flying += flags_not(g.ships[i].flags, SHIP_ELIMINATED);
+	}
+	// Nobody is out for good now: the battle runs to its clock.
+	if (race_hunt_left() <= 0.0f) {
+		race_hunt_report(flying);
+		race_end();
+	}
+}
+
+// FUN'S MOTION (FUN_MODE.md; the author's pick 7 of the console-kart list,
+// "everything moves"): trees and sprites sway and shake as ships pass, signs
+// bounce, ships squash and stretch. All of it is in what is DRAWN. 0 outside
+// FUN; WIPEOUT_FUN_MOTION scales it under the harness (0 off).
+float race_fun_motion(void) {
+	static float k = -1.0f;
+	if (k < 0.0f) {
+		k = fmaxf(autopilot_fun_number("WIPEOUT_FUN_MOTION", 1.0f), 0.0f);
+	}
+	return race_fun ? k : 0.0f;
+}
+
+// The VECTOR PALETTE row a race runs by: the player's own, except that FUN's
+// VECTRON look is built on RAINBOW++ and BORROWS it for the race - the save's
+// row is not rewritten, so the player's other vector races keep their choice.
+int race_vector_palette_row(void) {
+	return race_fun ? VECTOR_PALETTE_RAINBOW_PLUS_PLUS : save.vector_palette;
 }
 
 int race_rules_game(void) {
@@ -2253,6 +2513,10 @@ highscores_t *race_highscores_for(int race_class, int id, int tab) {
 highscores_t *race_highscores(void) {
 	// A 4-lap race's times are its own table's (GRID_12 session 3).
 	int id = race_track_id();
+	// FUN's are its own, whatever the class or the laps (session 11).
+	if (race_fun_rules() && id >= 0 && id < PHANTOM_RECORD_TRACKS) {
+		return &save.highscores_fun[id][clamp(g.highscore_tab, 0, NUM_HIGHSCORE_TABS - 1)];
+	}
 	if (g.laps == 4 && g.highscore_tab == HIGHSCORE_TAB_RACE && (g.race_class == RACE_CLASS_RAPIER || g.race_class == RACE_CLASS_PHANTOM) && id >= 0 && id < PHANTOM_RECORD_TRACKS) {
 		return &save.highscores_4lap[id][g.race_class == RACE_CLASS_PHANTOM ? 1 : 0];
 	}
@@ -2339,13 +2603,32 @@ int race_light_time_of_day(void) {
 // CHAMPIONSHIPS (5 Nov). The 1995 championship stays as it was - it is
 // series 0 here too, but raced by g.circut with its unlocks (race_next), so
 // g.champ_series is 0 for it. The others are lists of track ids.
-static const char *series_names[RACE_SERIES] = {"WIPEOUT", "WIPEOUT 2097", "WIPEOUT 3", "THE MIXUP", "THE GRAND TOUR"};
+static const char *series_names[RACE_SERIES] = {"WIPEOUT", "WIPEOUT 2097", "WIPEOUT 3", "THE MIXUP", "THE GRAND TOUR",
+	"SPARK CUP", "COMET CUP", "TURBO CUP", "THUNDER CUP", "PLASMA CUP", "NOVA CUP"};
+
+// FUN'S CUPS (FUN_MODE.md 4.10, session 11): six of four circuits, easy to
+// hard, from all three games (track ids: 0-6 WipEout, 7-14 2097, 15-22
+// WipEout 3). Twenty-four places for twenty-three circuits: Arridos, the
+// first circuit remastered, is also the last race of the last cup.
+static const int8_t fun_cups[RACE_SERIES - RACE_SERIES_CUPS][RACE_CUP_ROUNDS] = {
+	{  0,  7, 15,  2 },   // SPARK: Altima, Talon's Reach, Porto Kora, Terramax
+	{  1,  8, 16,  9 },   // COMET: Karbonis, Sagarmatha, Mega Mall, Valparaiso
+	{  4, 10, 17,  3 },   // TURBO: Arridos, Phenitia Park, Sampa Run, Korodera
+	{ 11, 18, 12, 19 },   // THUNDER: Gare d'Europa, WipEout 3's fourth, Odessa Keys, its fifth
+	{  5, 13, 20, 21 },   // PLASMA: Silverstream, Vostok Island, WipEout 3's sixth and seventh
+	{  6, 14, 22,  4 },   // NOVA: Firestar, Spilskinanke, WipEout 3's eighth, Arridos
+};
+// FUN's points, first to twelfth.
+static const uint8_t fun_points[MAX_PILOTS] = {15, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0};
 
 const char *race_series_name(int series) {
 	return (series >= 0 && series < RACE_SERIES) ? series_names[series] : "";
 }
 
 bool race_series_available(int series) {
+	if (series >= RACE_SERIES_CUPS) {
+		return series < RACE_SERIES && race_game_available(1) && race_game_available(2);
+	}
 	switch (series) {
 		case 0: return true;
 		case 1: return race_game_available(1);
@@ -2367,6 +2650,9 @@ static int series_game_len(int game) {
 int race_series_round_id(int series, int round) {
 	if (series < 0 || series >= RACE_SERIES || round < 0) {
 		return -1;
+	}
+	if (series >= RACE_SERIES_CUPS) {
+		return round < RACE_CUP_ROUNDS ? fun_cups[series - RACE_SERIES_CUPS][round] : -1;
 	}
 	if (series < 3) {
 		return round < series_game_len(series) ? race_track_id_for(series, round) : -1;
@@ -2474,7 +2760,8 @@ const circut_settings_t *race_circuit_settings(void) {
 // Version 3 (15 Nov, GRID_12): the grid block is sized for twelve seats and
 // the mix block says how many raced. Older files are refused, not migrated.
 static int replay_look_now(void);
-#define REPLAY_FILE_VERSION 6   // 6 (21 Nov): the mix block ends with the time of day and the weather.
+#define REPLAY_FILE_VERSION 7   // 7 (3 Dec): the mix block ends with RACE_SIM_VERSION (race.h).
+// 6 (21 Nov): the mix block ends with the time of day and the weather.
 // 4: the results hold four laps and the mix block the race's length
 // 5 (16 Nov, attract mode): after the steps, the harness's forced fires and
 // the PRO driver's decisions (race_replay_inject) and the driver's settings
@@ -2510,18 +2797,24 @@ typedef struct {
 	float tod_hour;
 	int32_t weather;
 	uint32_t weather_roll;
+	// Version 7: the simulation it was recorded on (RACE_SIM_VERSION).
+	int32_t sim_version;
 } replay_file_mix_t;
 #define REPLAY_MIX_V5_BYTES offsetof(replay_file_mix_t, tod_preset)
+#define REPLAY_MIX_V6_BYTES offsetof(replay_file_mix_t, sim_version)
 
 // The header, and the mix block of a version 2 file; the file is left at the
 // events.
 static bool replay_read_head(FILE *f, replay_file_header_t *h, replay_file_mix_t *mix) {
 	memset(mix, 0, sizeof(*mix));
-	bool ok = fread(h, sizeof(*h), 1, f) == 1 && h->magic == REPLAY_FILE_MAGIC && (h->version == REPLAY_FILE_VERSION || h->version == 5 || h->version == 4)
+	bool ok = fread(h, sizeof(*h), 1, f) == 1 && h->magic == REPLAY_FILE_MAGIC && (h->version == REPLAY_FILE_VERSION || h->version == 6 || h->version == 5 || h->version == 4)
 		&& h->steps >= 0 && h->steps <= REPLAY_STEPS_MAX && h->events >= 0 && h->events <= REPLAY_EVENTS_MAX;
 	if (ok && h->version >= 2) {
-		size_t n = h->version >= 6 ? sizeof(*mix) : REPLAY_MIX_V5_BYTES;
+		size_t n = h->version >= 7 ? sizeof(*mix) : h->version >= 6 ? REPLAY_MIX_V6_BYTES : REPLAY_MIX_V5_BYTES;
 		ok = fread(mix, n, 1, f) == 1;
+	}
+	if (h->version < 7) {
+		mix->sim_version = 1;   // from before the stamp
 	}
 	return ok;
 }
@@ -2569,6 +2862,7 @@ bool race_replay_read_header(const char *name, race_replay_info_t *info) {
 	info->race_time = h.results.race_time;
 	info->best_lap = h.results.best_lap;
 	info->zone = h.results.race_position < 0 ? -h.results.race_position : 0;
+	info->stale = mix.sim_version != RACE_SIM_VERSION;
 	return true;
 }
 
@@ -2597,7 +2891,8 @@ static bool replay_save(const char *name) {
 	replay_file_mix_t mix = {
 		.tod_preset = replay_rec_tod_preset + 1, .tod_hour = replay_rec_tod_hour,
 		.weather = race_weather_mode + 1, .weather_roll = race_weather_roll,
-		.wo3_track = race_wo3, .ship_game = race_ship + 1, .rules_game = race_rules + 1,
+		.sim_version = RACE_SIM_VERSION,
+		.wo3_track = race_wo3, .ship_game = race_ship + 1, .rules_game = race_fun ? 4 : race_rules + 1,
 		.field_mix = g.field_mix, .light = g.race_light == 4 ? 0 : g.race_light,
 		.ranks_grid = race_grid_from_ranks(),
 		.ship_team = race_team + 1,
@@ -2641,6 +2936,9 @@ static void replay_save_after_race(void) {
 	if (g.is_attract_mode || replay_playing || !replay_complete || replay_len == 0) {
 		return;
 	}
+	if (race_fun_mission_active()) {
+		return;   // a file does not carry the card, and would not play its race
+	}
 	char name[128];
 	const char *forced = autopilot_replay_save_name();
 	// A harness run writes a replay only where it names one, and never the
@@ -2660,7 +2958,7 @@ static void replay_save_after_race(void) {
 	replay_save(name);
 	if (g.race_type != RACE_TYPE_ZONE && g.best_lap > 0.0f && !autopilot_is_active() && !race_record_barred()) {
 		int slot = race_wo3 ? 15 + race_wo3 - 1 : race_xl ? 7 + race_xl - 1 : g.circut;
-		snprintf(name, sizeof(name), "replay-best-%d-%d.dat", slot, g.race_class);
+		snprintf(name, sizeof(name), race_fun_rules() ? "replay-best-fun-%d-%d.dat" : "replay-best-%d-%d.dat", slot, g.race_class);
 		race_replay_info_t was;
 		if (!race_replay_read_header(name, &was) || g.best_lap < was.best_lap) {
 			replay_save(name);
@@ -2757,7 +3055,7 @@ bool race_replay_queue(const char *name) {
 	g.xl_track = info.xl_track;
 	g.wo3_track = info.wo3_track;
 	g.ship_game = clamp(info.ship_game, 0, 3);
-	g.rules_game = clamp(info.rules_game, 0, 3);
+	g.rules_game = clamp(info.rules_game, 0, 5);
 	g.field_mix = info.field_mix != 0;
 	g.ship_team = clamp(info.ship_team, 0, NUM_SHIP_TEAMS);
 	g.race_light = clamp(info.light, 0, 3);
@@ -2794,6 +3092,12 @@ bool race_attract_replay_queue(void) {
 	while ((e = readdir(dir)) && n < 32) {
 		size_t l = strlen(e->d_name);
 		if (strncmp(e->d_name, "attract-", 8) == 0 && l > 12 && l < 64 && strcmp(e->d_name + l - 4, ".dat") == 0) {
+			// Never one recorded on another simulation: it would leave its race.
+			race_replay_info_t info = {0};
+			if (!race_replay_read_header(e->d_name, &info) || info.stale) {
+				printf("attract: %s passed over (%s)\n", e->d_name, info.stale ? "recorded on another simulation version" : "unreadable");
+				continue;
+			}
 			snprintf(names[n++], 64, "%s", e->d_name);
 		}
 	}
@@ -2848,6 +3152,9 @@ static bool replay_load_pending(void) {
 	if (!ok) {
 		printf("replay: %s is not a replay this build can read\n", replay_pending_file);
 		return false;
+	}
+	if (mix.sim_version != RACE_SIM_VERSION) {
+		printf("replay: %s was recorded on simulation version %d, this build is %d: it may leave its race\n", replay_pending_file, mix.sim_version, RACE_SIM_VERSION);
 	}
 	replay_grid = h.grid;
 	replay_events_len = h.events;
@@ -2940,6 +3247,19 @@ void race_init(void) {
 	if (forced_circuit >= 0 && forced_circuit < NUM_CIRCUTS) {
 		g.circut = forced_circuit;
 	}
+	// The harness's FUN cup (WIPEOUT_FUN_CUP): begun at the first load, and
+	// each round's circuit put back over the forced one.
+	int harness_cup = autopilot_fun_cup();
+	if (harness_cup > 0 && harness_cup <= RACE_SERIES - RACE_SERIES_CUPS) {
+		if (g.champ_series != RACE_SERIES_CUPS + harness_cup) {
+			race_series_begin(RACE_SERIES_CUPS + harness_cup - 1);
+		}
+		else {
+			race_series_apply_round();
+		}
+		printf("cup: %s round %d of %d, track id %d\n", race_series_name(g.champ_series - 1), g.champ_round + 1,
+			race_series_rounds(g.champ_series - 1), race_series_round_id(g.champ_series - 1, g.champ_round));
+	}
 	int forced_class = autopilot_race_class();
 	if (forced_class >= 0 && forced_class < NUM_SPEED_CLASSES) {
 		g.race_class = forced_class;
@@ -2948,6 +3268,31 @@ void race_init(void) {
 	if (forced_type >= 0 && forced_type < NUM_RACE_TYPES) {
 		g.race_type = forced_type;
 		g.highscore_tab = (g.race_type == RACE_TYPE_TIME_TRIAL) ? HIGHSCORE_TAB_TIME_TRIAL : HIGHSCORE_TAB_RACE;
+	}
+
+	// FUN'S MISSION CARD: from the menus (race_fun_mission_begin) or the
+	// harness (WIPEOUT_FUN_MISSION). The card is the race: circuit, class,
+	// type; the laps a little further down.
+	if (autopilot_is_active() && autopilot_fun_mission() > 0) {
+		g.fun_mission = clamp(autopilot_fun_mission(), 0, FUN_MISSIONS);
+		g.rules_game = 4;
+	}
+	mission_done = false;
+	mission_medal = 0;
+	if (g.fun_mission > 0 && g.fun_mission <= FUN_MISSIONS && g.rules_game == 4 && !replay_pending) {
+		const fun_mission_t *card = &fun_missions[g.fun_mission - 1];
+		int id = card->track;
+		g.xl_track = (id >= 7 && id < 15) ? id - 7 + 1 : 0;
+		g.wo3_track = id >= 15 ? id - 15 + 1 : 0;
+		g.circut = g.xl_track ? race_xl_slot(g.xl_track) : g.wo3_track ? race_wo3_slot(g.wo3_track) : clamp(id, 0, NUM_CIRCUTS - 1);
+		g.race_type = RACE_TYPE_SINGLE;
+		g.highscore_tab = HIGHSCORE_TAB_RACE;
+		g.race_class = RACE_CLASS_VENOM;
+		g.champ_series = 0;
+		printf("mission: card %d, %s, %d laps\n", g.fun_mission, race_fun_mission_name(g.fun_mission - 1), card->laps);
+	}
+	else {
+		g.fun_mission = 0;
 	}
 
 	int forced_pilot = race_harness_pilot();
@@ -2978,6 +3323,7 @@ void race_init(void) {
 	{
 		int own = race_track_game();
 		race_rules = g.rules_game > 0 ? g.rules_game - 1 : own;
+		race_fun = false;
 		race_ship = g.ship_game > 0 ? g.ship_game - 1 : own;
 		if (autopilot_is_active() && autopilot_rules_game() >= 0) {
 			race_rules = autopilot_rules_game();
@@ -2991,7 +3337,21 @@ void race_init(void) {
 		if (autopilot_is_active() && autopilot_race_light() >= 0) {
 			g.race_light = autopilot_race_light();
 		}
+		race_hunt = false;
+		if (race_rules == 3 || race_rules == 4) {
+			race_hunt = race_rules == 4 && g.race_type == RACE_TYPE_SINGLE;
+			race_rules = 1;
+			race_fun = true;
+		}
 		race_rules = race_game_available(race_rules) ? race_rules : 0;
+		race_fun = race_fun && race_rules == 1;
+		race_hunt = race_hunt && race_fun;
+		if (race_hunt) {
+			printf("HUNT: %d cells each, %.0f s, every pad an attack item\n", race_hunt_cells(), autopilot_fun_hunt_time());
+		}
+		if (race_fun) {
+			printf("FUN: spin-outs, no energy, nobody eliminated, quick rescue\n");
+		}
 		// GRID_12 (15 Nov): twelve ships under 2097's and WipEout 3's rules,
 		// eight under WipEout's own and wherever the player races alone.
 		// Settled here, before anything loops over the field.
@@ -3009,8 +3369,17 @@ void race_init(void) {
 		// LAPS (session 3): four in Rapier and Phantom if the setup says so.
 		{
 			int want = 3 + clamp(save.laps4, 0, 2);
+			// FUN keeps its own choice, with a 2 (save.fun_laps: 0 three, 1
+			// two, 2 four, 3 five - appended values, three the default).
+			static const int fun_laps[4] = {3, 2, 4, 5};
+			if (race_fun) {
+				want = fun_laps[clamp(save.fun_laps, 0, 3)];
+			}
 			if (autopilot_is_active()) {
 				want = autopilot_laps() > 0 ? autopilot_laps() : 3;
+			}
+			if (race_fun && g.fun_mission > 0) {
+				want = fun_missions[g.fun_mission - 1].laps;
 			}
 			if (replay_pending && replay_file_laps) {
 				want = replay_file_laps;
@@ -3019,7 +3388,7 @@ void race_init(void) {
 			// Four or five laps in any class since 21 Nov (the author). One or two
 			// under the harness only, for a reel's sprints (24 Nov: "select
 			// 1-2 lap segments"), and a replay file of one.
-			bool sprint = want >= 1 && want <= 2 && (autopilot_is_active() || replay_pending);
+			bool sprint = want >= 1 && want <= 2 && (autopilot_is_active() || replay_pending || (race_fun && want == 2) || (race_fun && g.fun_mission > 0));
 			g.laps = (((want >= 4 && want <= 5) || sprint) && !RACE_SOLO()) ? want : 3;
 		}
 		printf("grid: %d ships, %d laps\n", g.num_pilots, g.laps);
@@ -3060,7 +3429,7 @@ void race_init(void) {
 	track_load(cs->path);
 	// RAINBOW++'s clean contours (Stage 6): decided before the scene marks
 	// its signs.
-	render_set_contour_clean(save.vector_palette == VECTOR_PALETTE_RAINBOW_PLUS_PLUS);
+	render_set_contour_clean(race_vector_palette_row() == VECTOR_PALETTE_RAINBOW_PLUS_PLUS);
 	scene_load(cs->path, cs->sky_y_offset);
 	{
 		// Every ship's hull: the player's choice, and the rivals' the same or
@@ -3085,6 +3454,7 @@ void race_init(void) {
 	}
 	hud_load_xl(race_rules != 0, race_rules == 2);
 	hud_load_wo3(race_rules == 2);
+	hud_load_fun(race_fun && render_photoreal() && !save.vector_look);
 	sfx_use_xl_samples(race_rules == 1);
 	sfx_use_wo3_voices(race_rules == 2);
 	// The circuit's photoreal materials, bound to the 1995 textures that were
@@ -3109,6 +3479,9 @@ void race_init(void) {
 		race_weather_mode = mode;
 		race_weather_roll = roll;
 		content_set_weather(g.circut, render_photoreal() ? mode : 0, roll);
+	}
+	if (render_photoreal()) {
+		content_set_fun_look(g.circut);
 	}
 	content_apply(g.circut);
 	race_crowd_init();
@@ -3177,6 +3550,18 @@ void race_init(void) {
 static void race_draw(void);
 
 void race_update(void) {
+	if (harness_cup_wait > 0 && !is_paused) {
+		harness_cup_wait -= system_tick();
+		if (harness_cup_wait <= 0) {
+			harness_cup_wait = 0;
+			race_next();
+			if (menu_is_scroll_text) {
+				for (int i = 0; i < 10; i++) {
+					printf("cup: podium text %d: %s\n", i, series_done_text[i] ? series_done_text[i] : "");
+				}
+			}
+		}
+	}
 	if (is_paused) {
 		if (photo_on) {
 			race_photo_update();
@@ -3229,7 +3614,10 @@ void race_update(void) {
 		// 2097 TRACK: out of energy is out of the race - three seconds over
 		// the wreck, then the results (ranked last, ship.c's sort).
 		ship_t *me = &g.ships[g.pilot];
-		if ((race_xl || g.race_type == RACE_TYPE_ZONE) && flags_is(me->flags, SHIP_ELIMINATED) && flags_is(me->flags, SHIP_RACING) && me->xl_eliminated_time > 3.0f) {
+		if ((race_xl || race_hunt || g.race_type == RACE_TYPE_ZONE) && flags_is(me->flags, SHIP_ELIMINATED) && flags_is(me->flags, SHIP_RACING) && me->xl_eliminated_time > 3.0f) {
+			if (race_hunt) {
+				race_hunt_report(-1);
+			}
 			race_end();
 		}
 		race_scrub_time_of_day();
@@ -3262,6 +3650,13 @@ void race_update(void) {
 			autopilot_poke_rand();
 			autopilot_create_scaler();
 			ships_update();
+			// FUN's boost hoops and hazards (particle.c), on its own clock.
+			if (race_fun_rules()) {
+				g.fun_clock += system_tick();
+				race_hunt_step();
+				race_fun_mission_step();
+				fun_world_step();
+			}
 			droid_update(&g.droid, &g.ships[g.pilot]);
 			camera_update(&g.camera, &g.ships[g.pilot], &g.droid);
 			weapons_update();
@@ -3379,6 +3774,31 @@ static void race_update_fog_gate(void) {
 // whatever the last race or the menus left behind.
 static bool exposure_snap = true;
 
+// UNDER A ROOF (the pack's interior_darken): a ray 100 m straight up from a
+// section's flying height meets the circuit - the neon's own test
+// (particle.c), since Firestar's halls are open to the enclosure bake. Made
+// once a track, only for a pack that asks.
+#define RACE_ROOFED_MAX 4096
+static uint8_t race_roofed[RACE_ROOFED_MAX];
+static int race_roofed_for = -1;   // -1 at every race's load (race_init): a new track's sections can land where the last one's were
+static section_t *race_roofed_base = NULL;
+
+static bool race_section_roofed(section_t *s) {
+	int n = min(g.track.section_count, RACE_ROOFED_MAX);
+	if (race_roofed_for != n || race_roofed_base != g.track.sections) {
+		for (int i = 0; i < n; i++) {
+			section_t *q = &g.track.sections[i];
+			vec3_t o = track_section_flight_point(q);
+			vec3_t up = vec3_mulf(track_section_get_base_face(q)->normal, 100.0f * 140.0f);
+			race_roofed[i] = track_line_hit(o, vec3_add(o, up)) < 1.0f;
+		}
+		race_roofed_for = n;
+		race_roofed_base = g.track.sections;
+	}
+	int i = (int)(s - g.track.sections);
+	return i >= 0 && i < n && race_roofed[i] != 0;
+}
+
 static void race_update_exposure(void) {
 	ship_t *ship = &g.ships[g.pilot];
 	// Velocity is integrated at 0.015625 * 30 units per second per unit
@@ -3404,6 +3824,22 @@ static void race_update_exposure(void) {
 
 	render_set_exposure_meter(points, n, open / n, open_here, exposure_snap ? 0.0f : (float)system_tick());
 	exposure_snap = false;
+	// How much of the same window is under a roof, for a pack that holds its
+	// interiors darker.
+	const content_pack_t *pack = content_pack_for_circuit(g.circut);
+	float roofed = 0.0f;
+	if (pack && (pack->interior_darken > 0.0f || pack->interior_darken_night > 0.0f) && autopilot_fun_number("WIPEOUT_INTERIOR_DARKEN", 1.0f) > 0.0f) {
+		section_t *q = ship->section;
+		for (int i = 0; i < n; i++, q = q->next) {
+			roofed += race_section_roofed(q) ? 1.0f : 0.0f;
+		}
+		roofed /= (float)n;
+		float k = autopilot_fun_number("WIPEOUT_INTERIOR_DARKEN", 1.0f);
+		render_set_exposure_interior(roofed, pack->interior_darken * k, pack->interior_darken_night * k);
+	}
+	else {
+		render_set_exposure_interior(0.0f, 0.0f, 0.0f);
+	}
 }
 
 static void race_update_light_shafts(void) {
@@ -3557,6 +3993,22 @@ static float tv_side = 1.0f;
 
 static float race_director_cam(camera_t *cam) {
 	ship_t *p = &g.ships[g.pilot];
+	// FUN: the boards follow whoever LEADS - or, while the player leads, the
+	// nemesis behind it (FUN_MODE.md 4.9).
+	if (race_fun_rules()) {
+		ship_t *lead = NULL;
+		for (int i = 0; i < NUM_PILOTS; i++) {
+			if (flags_is(g.ships[i].flags, SHIP_RACING) && (!lead || g.ships[i].position_rank < lead->position_rank)) {
+				lead = &g.ships[i];
+			}
+		}
+		if (lead && lead != p) {
+			p = lead;
+		}
+		else if (g.fun_nemesis >= 0 && g.fun_nemesis < NUM_PILOTS && flags_is(g.ships[g.fun_nemesis].flags, SHIP_RACING)) {
+			p = &g.ships[g.fun_nemesis];
+		}
+	}
 	if (!p->section) {
 		return 0;
 	}
@@ -3598,6 +4050,37 @@ static float race_director_cam(camera_t *cam) {
 // a third of the screen with the sun's shadow on, and laid over the picture
 // in race_draw_replay_overlay (render_draw_inset).
 #define PIP_SHARE 0.30f
+// FUN's HIT-CAM (FUN_MODE.md 4.7): when an item of the player's lands on a
+// ship that is out of sight - behind, round a bend, far up the road - an inset
+// shows that ship for a second and a half, through the same director pass.
+// CARTOON only; not in a replay.
+#define HITCAM_TIME  1.5
+#define HITCAM_SHARE 0.24f
+static int hitcam_pilot = -1;
+static double hitcam_until = 0;
+static bool hitcam_shown = false;
+
+void race_fun_hitcam(int pilot) {
+	// (Not under the vector look: there the race HUD is drawn INTO the scene,
+	// before the seam, where an inset cannot be laid - it came out as a white
+	// glowing box. VECTRON has no hit-cam yet.)
+	if (!race_fun_rules() || !render_cinematic() || render_vector_look() || pilot < 0 || pilot >= NUM_PILOTS ||
+		autopilot_fun_number("WIPEOUT_FUN_HITCAM", 1.0f) <= 0.0f) {
+		return;
+	}
+	// In sight: within 90 m and inside the picture ahead. Then there is
+	// nothing to show that the player is not already looking at.
+	ship_t *v = &g.ships[pilot];
+	vec3_t d = vec3_sub(v->position, g.camera.position);
+	float dist = vec3_len(d);
+	if (dist < 90.0f * 140.0f && dist > 1.0f && vec3_dot(vec3_mulf(d, 1.0f / dist), camera_forward(&g.camera)) > 0.80f
+		&& autopilot_fun_number("WIPEOUT_FUN_HITCAM", 1.0f) < 2.0f) {
+		return;
+	}
+	hitcam_pilot = pilot;
+	hitcam_until = system_time() + HITCAM_TIME;
+}
+
 static bool pip_shown = false;
 static const char *pip_label = "";
 static vec2i_t pip_size;
@@ -3605,6 +4088,46 @@ static vec2i_t pip_size;
 static void race_draw_director(void) {
 	scene_set_feed_live(false);
 	pip_shown = false;
+	hitcam_shown = false;
+	if (!race_replay_playing() && hitcam_pilot >= 0) {
+		if (system_time() >= hitcam_until || !race_fun_rules()) {
+			hitcam_pilot = -1;
+		}
+		else {
+			// From behind and a little to one side of the struck ship, looking at it.
+			ship_t *v = &g.ships[hitcam_pilot];
+			camera_t cam = g.camera;
+			vec3_t up = v->section ? track_section_get_base_face(v->section)->normal : vec3(0, -1, 0);
+			cam.position = vec3_add(vec3_add(vec3_sub(v->position, vec3_mulf(v->dir_forward, 1000.0f)), vec3_mulf(up, 380.0f)), vec3_mulf(v->dir_right, 320.0f));
+			vec3_t d = vec3_sub(v->position, cam.position);
+			cam.angle = vec3(-atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)), -atan2f(d.x, d.z), 0.0f);
+			cam.section = v->section;
+			vec2i_t sz = render_size();
+			pip_size = vec2i(((int)(sz.x * HITCAM_SHARE)) & ~1, 0);
+			pip_size.y = (pip_size.x * 9 / 16) & ~1;
+			// (VECTRON: the pass is lines on black, as the boards' is.)
+			if (render_vector_look()) {
+				render_set_vector_hud(race_vector_hud());
+			}
+			render_director_configure(pip_size.x, pip_size.y, true);
+			if (render_director_begin(cam.position, cam.angle, 55.0f)) {
+				ships_set_director(true);
+				race_draw_world_from(&cam, true, true);
+				ships_set_director(false);
+				render_director_end();
+				pip_shown = true;
+				hitcam_shown = true;
+				// The boards show the hit-cam's picture while it has the pass,
+				// as they show a replay's inset: left unfed, Manor Top's
+				// monitor wall fell back to its LEFT / RIGHT painting for the
+				// second and a half after every hit (3 Dec).
+				if (save.billboard_cam && render_cinematic() && scene_screens() > 0) {
+					scene_set_feed_live(true);
+				}
+				return;
+			}
+		}
+	}
 	// In a replay the pass is the picture in picture's while one is up, and
 	// the boards show that picture; with none up they take the trackside
 	// camera as in the race (22 Nov, the author: Manor Top's monitor wall showed its
@@ -4139,6 +4662,15 @@ static void race_hud_draw(void) {
 	}
 	hud_draw(&g.ships[g.pilot]);
 	save.place_markers = markers;
+	// FUN's hit-cam: the inset, top right under the lap and the clock, in a
+	// white frame.
+	if (hitcam_shown && pip_shown && !active_menu) {
+		vec2i_t sz = render_size();
+		int m = (int)(sz.x * 0.02f), f = max(sz.y / 240, 2);
+		vec2i_t pos = vec2i(sz.x - m - pip_size.x, (int)(sz.y * 0.17f));
+		render_push_2d(vec2i(pos.x - f, pos.y - f), vec2i(pip_size.x + 2 * f, pip_size.y + 2 * f), rgba(255, 255, 255, 255), RENDER_NO_TEXTURE);
+		render_draw_inset(pos, pip_size);
+	}
 	// TRACK MAP: on the left above the lap clock, in a race (a replay shows
 	// its own now and then).
 	if (save.track_map && !replay_playing && !active_menu) {
@@ -4402,6 +4934,7 @@ void race_start(void) {
 	fog_gate_fade = 1.0f;
 	render_set_fog_gate(1.0f);
 	exposure_snap = true;
+	race_roofed_for = -1;
 
 	active_menu = NULL;
 	race_live_director_stop();
@@ -4440,8 +4973,25 @@ void race_start(void) {
 	// THE GRID (CINEMATIC 7): recorded here, or put back for a replay.
 	replay_grid_point();
 	ships_init(g.track.sections);
+	// FUN'S NEMESIS: one rival, drawn here on the simulation stream (after
+	// the grid's own draws, so a replay draws the same one).
+	g.fun_nemesis = -1;
+	g.fun_clock = 0;
+	g.fun_hunt_t0 = -1.0f;
+	if (race_fun_rules() && !race_hunt && !RACE_SOLO() && NUM_PILOTS > 1 && autopilot_fun_nemesis()) {   // a HUNT has no nemesis
+		int pick = rand_int(0, NUM_PILOTS - 1);
+		g.fun_nemesis = pick >= g.pilot ? pick + 1 : pick;
+		g.fun_nemesis = clamp(g.fun_nemesis, 0, NUM_PILOTS - 1);
+		if (g.fun_nemesis == g.pilot) {
+			g.fun_nemesis = -1;
+		}
+		if (autopilot_weapon_debug()) {
+			printf("fun: the nemesis is p%d (%s)\n", g.fun_nemesis, g.fun_nemesis >= 0 ? ship_pilot_name(g.fun_nemesis) : "none");
+		}
+	}
 	droid_init(&g.droid, &g.ships[g.pilot]);
 	particles_init();
+	funsky_reset();
 	weapons_init();
 	splits_init();
 	ghost_init();
@@ -4601,8 +5151,11 @@ void race_end(void) {
 	// the Special Edition's classics, which have no id, keep none.
 	highscores_t *hs = race_highscores();
 	// A rewound race sets no records (REWIND).
-	if (race_track_id() < 0) {
-		race_rewound = true;
+	if (race_fun_mission_active()) {
+		race_fun_mission_end(g.ships[g.pilot].lap >= NUM_LAPS);
+	}
+	if (race_track_id() < 0 || race_hunt || race_fun_mission_active()) {
+		race_rewound = true;   // and a HUNT keeps none: its time is the clock's
 	}
 	if (race_rewound) {
 		printf("rewind: the race was rewound - no records\n");
@@ -4627,7 +5180,7 @@ void race_end(void) {
 
 	if (g.race_type == RACE_TYPE_CHAMPIONSHIP) {
 		for (int i = 0; i < NUM_PILOTS; i++) {
-			int points = NUM_PILOTS > BASE_PILOTS ? def.race_points_for_rank_12[i] : def.race_points_for_rank[i];
+			int points = race_fun_rules() ? fun_points[i] : NUM_PILOTS > BASE_PILOTS ? def.race_points_for_rank_12[i] : def.race_points_for_rank[i];
 			g.race_ranks[i].points = points;
 			champ_awarded[i] = (pilot_points_t){.pilot = g.race_ranks[i].pilot, .points = (uint16_t)points};
 
@@ -4647,6 +5200,14 @@ void race_end(void) {
 	replay_save_after_race();
 
 	active_menu = race_stats_menu_init();
+
+	if (autopilot_fun_cup() > 0 && g.race_type == RACE_TYPE_CHAMPIONSHIP) {
+		for (int i = 0; i < NUM_PILOTS; i++) {
+			printf("cup: race place %d pilot %d +%d   table %d: pilot %d %d\n", i + 1, g.race_ranks[i].pilot, g.race_ranks[i].points,
+				i + 1, g.championship_ranks[i].pilot, g.championship_ranks[i].points);
+		}
+		harness_cup_wait = 2.0f;
+	}
 }
 
 // 2097's own championship: its eight circuits in its race order.
@@ -4663,12 +5224,45 @@ static char * const xl_championship_done[] = {
 	"",
 };
 
-static char *series_done_text[10];
 
 void race_next(void) {
 	if (g.champ_series > 0) {
 		g.champ_round++;
-		if (race_series_round_id(g.champ_series - 1, g.champ_round) < 0) {
+		if (race_series_round_id(g.champ_series - 1, g.champ_round) < 0 && race_fun_rules()) {
+			// FUN'S PODIUM (session 11): the cup's first three by points,
+			// where the player came, and fireworks over the circuit.
+			static char podium[3][48], you_line[40];
+			static const char *ord[3] = {"1ST", "2ND", "3RD"};
+			int you = 0;
+			for (int i = 0; i < NUM_PILOTS; i++) {
+				if (g.championship_ranks[i].pilot == g.pilot) {
+					you = i + 1;
+				}
+			}
+			for (int i = 0; i < 3; i++) {
+				int pilot = g.championship_ranks[i].pilot;
+				const char *name = pilot == g.pilot ? "YOU" : ship_pilot_name(pilot);
+				const char *last = strrchr(name, ' ');
+				snprintf(podium[i], sizeof(podium[i]), "%s   %s   %d", ord[i], last ? last + 1 : name, g.championship_ranks[i].points);
+			}
+			if (you == 1) {
+				snprintf(you_line, sizeof(you_line), "THE CUP IS YOURS");
+			}
+			else if (you <= 3) {
+				snprintf(you_line, sizeof(you_line), "ON THE PODIUM");
+			}
+			else {
+				snprintf(you_line, sizeof(you_line), "YOU FINISHED %d OF %d", you, NUM_PILOTS);
+			}
+			char *text[10] = {(char *)race_series_name(g.champ_series - 1), "", podium[0], podium[1], podium[2], "", you_line, "", "", ""};
+			memcpy(series_done_text, text, sizeof(text));
+			active_menu = text_scroll_menu_init(series_done_text, len(series_done_text));
+			menu_is_scroll_text = true;
+			if (you <= 3) {
+				fireworks_fun(you == 1 ? 26 : 12, 0x9e3779b9u * (uint32_t)(g.champ_series + 7));
+			}
+		}
+		else if (race_series_round_id(g.champ_series - 1, g.champ_round) < 0) {
 			static char rounds_line[32];
 			snprintf(rounds_line, sizeof(rounds_line), "ALL %d CIRCUITS RACED", g.champ_round);
 			char *text[10] = {"CONGRATULATIONS", "", "YOU HAVE WON", (char *)race_series_name(g.champ_series - 1), "CHAMPIONSHIP", "", rounds_line, "", "", ""};

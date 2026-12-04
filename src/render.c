@@ -65,6 +65,7 @@ const char *render_reconstruction_name(void) {
 	switch (render_reconstruction()) {
 		case RENDER_RECON_TEMPORAL: return "TEMPORAL";
 		case RENDER_RECON_SPATIAL:  return "SPATIAL";
+		case RENDER_RECON_DENOISED: return "DENOISED";
 		default:                    return "NATIVE";
 	}
 }

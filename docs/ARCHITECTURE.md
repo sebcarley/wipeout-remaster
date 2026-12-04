@@ -15,10 +15,10 @@ binary. No test framework and no CI: verification is a scripted harness
 | `src/input.c` | Layered bindings, rebinding capture. |
 | `src/render.h` | The renderer interface: a push API, state setters, a texture registry. |
 | `src/render_gl.c` | The OpenGL renderer. Shaders are C string literals. |
-| `src/render_metal.m` + `render_metal_*.h` | The Metal renderer; MSL in stringified headers. |
+| `src/render_metal.m` + `render_metal_*.h` | The Metal renderer: one translation unit, its code in part headers included in order; MSL in stringified headers. `render_metal_rows.h` names the rows of the shared parameter table for C and MSL alike. |
 | `src/platform_sdl.c` | `main()`, events, gamepads, audio device, paths. The only working platform. |
 | `src/movie.m`, `movie.h` | Movie export: frames and the mixer's sound written to HEVC through AVFoundation. |
-| `src/autopilot.c` | The scripted-input and capture harness. Inert unless `WIPEOUT_AUTOPILOT=1`. |
+| `src/autopilot.c`, `autopilot_names.h` | The scripted-input and capture harness, and the list of every switch it knows. Inert unless `WIPEOUT_AUTOPILOT=1`. |
 | `src/libs/` | Vendored single-header dependencies. |
 
 `src/wipeout/`:
@@ -26,13 +26,13 @@ binary. No test framework and no CI: verification is a scripted harness
 | File | What |
 |---|---|
 | `game.c` | Global state `g`, the save, definitions tables, scene switching. |
-| `race.c` | Race lifecycle, records, replays, zone mode, benchmark. Owns the scene/HUD seam. |
+| `race.c` | Race lifecycle, records, replays (files carry the simulation's version, `RACE_SIM_VERSION`), zone mode, Arcade's rules, benchmark. Owns the scene/HUD seam. |
 | `track.c` | Track loading (three games' formats) and the load-time bakes. |
 | `scene.c` | Scenery, sky, animated props, procedural terrain, forest, city. |
 | `object.c` | PRM model loading and drawing. |
 | `ship.c`, `ship_player.c`, `ship_ai.c` | Shared ship code, the player's flight and autopilots, the rivals. |
 | `weapon.c` | Weapons: firing, flight, hits, the three games' rules. |
-| `particle.c` | Every effect: explosions, trails, sparks, weather, studs, lamps, drones. |
+| `particle.c` + `particle_*.h` | Every effect: explosions, trails, sparks, weather, studs, lamps, drones, Arcade's items and sky. One translation unit, its code in part headers included in order. |
 | `camera.c` | Race cameras and the replay director. |
 | `hud.c`, `ui.c`, `menu.c`, `main_menu.c`, `ingame_menus.c` | HUDs for three games, text, menus. |
 | `content.c` | The per-circuit content packs for the photoreal tiers. |

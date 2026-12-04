@@ -578,7 +578,152 @@ static void ship_xl_eliminate(ship_t *self) {
 
 // Whether this race keeps energy: a 2097 race, or a ZONE run (every circuit).
 bool race_has_energy(void) {
+	if (race_fun_rules()) {
+		return false;   // FUN: no energy, so nobody is ever eliminated
+	}
 	return race_xl_rules() || g.race_type == RACE_TYPE_ZONE;
+}
+
+// FUN'S SPIN-OUT (FUN_MODE.md 4.2, 29 Nov). Under the FUN rules every weapon
+// hit is this one thing, for the player and every rival alike: the ship keeps
+// FUN_SPIN_KEEP of its speed, cannot steer for FUN_SPIN_TIME while its hull
+// spins (in the DRAWN matrix only - ships_hull_fix_apply - so the physics and
+// a path rival's line are untouched), and nothing can hit it again until
+// FUN_SPIN_IMMUNE after the spin ends. The joke is the spin, not the loss: the
+// 1995 hits leave the player a quarter of its speed and a path rival 3%.
+// Returns whether the FUN rules are in force (the hit is then dealt with,
+// landed or not); a caller keeps its own response for when it is false.
+// The three numbers are harness tunable (WIPEOUT_FUN_SPIN_KEEP, _TIME,
+// _IMMUNE). No random numbers: the way round is the pilot's and the hit's.
+// FUN'S SQUASH AND STRETCH (FUN_MODE.md, "everything moves"): each hull rides
+// two damped springs that only the DRAWN matrix reads (ships_hull_fix_apply).
+// A hit or a landing squashes it flat and wide, a boost stretches it long and
+// thin, a pickup pops it tall, and each settles in two or three bounces. The
+// values are velocities handed to the springs: about 7 is a quarter of the
+// hull's height at the peak.
+#define FUN_SPRING_W    18.0f    // rad/s: about three bounces a second
+#define FUN_SPRING_ZETA 0.3f
+void ship_fun_bounce(ship_t *self, float squash, float stretch) {
+	if (race_fun_motion() <= 0.0f) {
+		return;
+	}
+	self->fun_sq_v += squash;
+	self->fun_st_v += stretch;
+}
+
+void ships_fun_bounce_all(float squash, float stretch) {
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_fun_bounce(&g.ships[i], squash, stretch);
+	}
+}
+
+#define HUNT_EVENTS 8
+static hunt_event_t hunt_ring[HUNT_EVENTS];
+static int hunt_ring_n = 0;
+
+static void hunt_note(int kind, int pilot, int other) {
+	hunt_ring[hunt_ring_n % HUNT_EVENTS] = (hunt_event_t){ .kind = kind, .pilot = pilot, .other = other, .t = g.fun_clock };
+	hunt_ring_n++;
+}
+
+void hunt_events_reset(void) {
+	hunt_ring_n = 0;
+}
+
+int hunt_events(hunt_event_t *out, int max) {
+	int n = 0;
+	for (int k = hunt_ring_n - 1; k >= 0 && k >= hunt_ring_n - HUNT_EVENTS && n < max; k--) {
+		if (hunt_ring[k % HUNT_EVENTS].t <= g.fun_clock + 0.01f) {
+			out[n++] = hunt_ring[k % HUNT_EVENTS];
+		}
+	}
+	return n;
+}
+
+bool ship_fun_hit(ship_t *self, ship_t *from, int weapon_type) {
+	if (!race_fun_rules()) {
+		return false;
+	}
+	if (self->fun_immune > 0.0f || self->fun_overdrive > 0.0f || flags_is(self->flags, SHIP_SHIELDED) || flags_not(self->flags, SHIP_RACING)) {
+		return true;
+	}
+	float keep = clamp(autopilot_fun_spin_keep(), 0.0f, 1.0f);
+	float speed_before = self->speed;
+	if (self->pilot == g.pilot || self->rival_pilot) {
+		self->velocity = vec3_mulf(self->velocity, keep);
+		ship_pro_hit(self, keep);
+	}
+	if (self->pilot != g.pilot) {
+		self->speed *= keep;
+	}
+	self->fun_spins++;
+	if (from && from != self) {
+		from->fun_hits_made++;
+	}
+	// HUNT, A POINTS BATTLE (30 Nov; the author: "the Hunt mode needs a clearer
+	// rethink"; his pick of three): a hit landed is a POINT; a hit taken
+	// costs a CELL; at the last cell the ship is KNOCKED OUT - it spins to a
+	// near stop, loses half its points, and three seconds later has all its
+	// cells back. Nobody is out for good: the battle runs to its clock and
+	// the most points wins.
+	bool knocked = false;
+	if (race_hunt_rules()) {
+		if (from && from != self) {
+			from->fun_points++;
+			hunt_note(HUNT_EV_POINT, from->pilot, self->pilot);
+		}
+		if (self->fun_cells > 0) {
+			self->fun_cells--;
+		}
+		if (autopilot_weapon_debug()) {
+			printf("hunt: t=%.2f p%d loses a cell to p%d (type %d), %d left\n", autopilot_race_seconds(), self->pilot,
+				from ? from->pilot : -1, weapon_type, self->fun_cells);
+		}
+		if (self->fun_cells <= 0) {
+			knocked = true;
+			self->fun_knocks++;
+			self->fun_points /= 2;
+			self->fun_respawn = HUNT_RESPAWN;
+			self->velocity = vec3_mulf(self->velocity, 0.3f);
+			if (self->pilot != g.pilot) {
+				self->speed *= 0.3f;
+			}
+			hunt_note(HUNT_EV_KNOCK, self->pilot, from ? from->pilot : -1);
+			if (autopilot_weapon_debug()) {
+				printf("hunt: t=%.2f p%d KNOCKED OUT, %d points left\n", autopilot_race_seconds(), self->pilot, self->fun_points);
+			}
+		}
+	}
+	self->fun_spin_len = fmaxf(autopilot_fun_spin_time(), 0.05f) * (knocked ? 1.6f : 1.0f);
+	self->fun_spin = self->fun_spin_len;
+	self->fun_immune = (knocked ? HUNT_RESPAWN + 1.0f : self->fun_spin_len) + fmaxf(autopilot_fun_spin_immune(), 0.0f);
+	self->fun_spin_dir = ((self->pilot + (from ? from->pilot : 0) + weapon_type) & 1) ? 1.0f : -1.0f;
+	ship_fun_bounce(self, 7.0f, 0.0f);
+	if (self->pilot == g.pilot) {
+		camera_set_shake(&g.camera, CAMERA_SHAKE_LONG);
+		sfx_t *sp = sfx_play(SFX_FUN_SPIN);
+		if (sp) {
+			sp->volume = 0.6f;
+		}
+	}
+	else if (from && from->pilot == g.pilot) {
+		race_fun_hitcam(self->pilot);   // your item landed: shown in an inset if it is out of sight
+		// And the struck rival complains: a droid's chirp, pitched down.
+		sfx_t *ch = sfx_play(SFX_FUN_CHIRP);
+		if (ch) {
+			ch->pitch = 0.75f;
+			ch->volume = 0.5f;
+		}
+	}
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f p%d SPINS OUT (type %d from p%d), speed %.0f keeps %.2f\n", autopilot_race_seconds(), self->pilot,
+			weapon_type, from ? from->pilot : -1, speed_before, keep);
+	}
+	return true;
+}
+
+bool ship_fun_spinning(const ship_t *self) {
+	return self->fun_spin > 0.0f;
 }
 
 void ship_xl_damage(ship_t *self, float points) {
@@ -622,6 +767,7 @@ float ship_xl_weapon_damage(int weapon_type) {
 		case WEAPON_TYPE_MULTI:        return 6;
 		case WEAPON_TYPE_GRAVITY:      return 22;   // four or five mines' worth (the author, 21 Nov)
 		case WEAPON_TYPE_QUAKE:        return 8;
+		case WEAPON_TYPE_FORCE_WALL:   return 12;
 		case WEAPON_TYPE_MINE:         return 5;
 		case WEAPON_TYPE_EBOLT:        return 5;
 		case WEAPON_TYPE_REV_CON:      return 5;
@@ -833,6 +979,21 @@ static inline bool sort_rank_compare(pilot_points_t *pa, pilot_points_t *pb) {
 	if (out_a != out_b) {
 		return out_a;
 	}
+	// HUNT: the standings are cells, then hits made; of two ships out, the
+	// one that lasted longer is ahead. Only then where they are on the road.
+	// HUNT: the standings are POINTS, then fewer knock-outs, then hits
+	// made; only then where they are on the road.
+	if (race_hunt_rules()) {
+		if (a->fun_points != b->fun_points) {
+			return a->fun_points < b->fun_points;
+		}
+		if (a->fun_knocks != b->fun_knocks) {
+			return a->fun_knocks > b->fun_knocks;
+		}
+		if (a->fun_hits_made != b->fun_hits_made) {
+			return a->fun_hits_made < b->fun_hits_made;
+		}
+	}
 	if (a->total_section_num == b->total_section_num) {
 		vec3_t c0 = a->section->center;
 		vec3_t c1 = a->section->next->center;
@@ -1006,7 +1167,9 @@ void ships_reset_exhaust_plumes(void) {
 // pause screen - works unchanged, and the bank is reconciled with it after
 // anything else sets or spends it (ship_weapon_bank_sync).
 bool ship_weapon_bank_on(const ship_t *s) {
-	return save.weapon_bank && s->pilot == g.pilot;
+	// (FUN always has it: the author, 29 Nov, "we will want to implement the weapon
+	// bank in this mode as well".)
+	return (save.weapon_bank || race_fun_rules()) && s->pilot == g.pilot;
 }
 
 void ship_weapon_bank_sync(ship_t *s) {
@@ -1257,6 +1420,78 @@ void ships_hull_tints_update(void) {
 	render_set_hull_heat(nozzles, burn, NUM_PILOTS);
 }
 
+// THIN EDGES FOR THE CARTOON INK (the author, 30 Nov: "the thin 2d feisar wings
+// appear edge on to the camera and disappear completely, as no ink is drawn").
+// The ink is found in the G-buffer, and a wing with no thickness seen edge-on
+// covers no pixel of it. So the hull's THIN EDGES are kept at load - an edge
+// only one triangle uses (an open fin), or two that face opposite ways (a
+// double-sided plate) - each with its face's normal, and particle.c draws
+// them as ink lines while their face is near edge-on to the camera.
+#define SHIP_INK_EDGES 96
+static vec3_t ship_ink[MAX_PILOTS][SHIP_INK_EDGES][3];   // a, b, the face normal
+static int ship_ink_len[MAX_PILOTS];
+
+static void ship_ink_edges_build(ship_t *self, const vec3_t *tri, int n) {
+	int si = (int)(self - g.ships);
+	if (si < 0 || si >= MAX_PILOTS) {
+		return;
+	}
+	ship_ink_len[si] = 0;
+	const float weld2 = 4.0f;
+	for (int t = 0; t < n && ship_ink_len[si] < SHIP_INK_EDGES; t++) {
+		const vec3_t *v = &tri[t * 3];
+		vec3_t nt = vec3_cross(vec3_sub(v[1], v[0]), vec3_sub(v[2], v[0]));
+		float nl = vec3_len(nt);
+		if (nl < 1e-3f) {
+			continue;
+		}
+		nt = vec3_mulf(nt, 1.0f / nl);
+		for (int e = 0; e < 3 && ship_ink_len[si] < SHIP_INK_EDGES; e++) {
+			vec3_t a = v[e], b = v[(e + 1) % 3];
+			int shared = 0;
+			bool opposite = false, earlier = false;
+			for (int u = 0; u < n; u++) {
+				if (u == t) {
+					continue;
+				}
+				const vec3_t *w = &tri[u * 3];
+				for (int f = 0; f < 3; f++) {
+					vec3_t c = w[f], d = w[(f + 1) % 3];
+					vec3_t ac = vec3_sub(a, c), bd = vec3_sub(b, d), ad = vec3_sub(a, d), bc = vec3_sub(b, c);
+					bool same = (vec3_dot(ac, ac) < weld2 && vec3_dot(bd, bd) < weld2) || (vec3_dot(ad, ad) < weld2 && vec3_dot(bc, bc) < weld2);
+					if (!same) {
+						continue;
+					}
+					shared++;
+					vec3_t nu = vec3_cross(vec3_sub(w[1], w[0]), vec3_sub(w[2], w[0]));
+					float ul = vec3_len(nu);
+					if (ul > 1e-3f && vec3_dot(nu, nt) / ul < -0.85f) {
+						opposite = true;
+						earlier = earlier || u < t;
+					}
+				}
+			}
+			if (shared == 0 || (shared == 1 && opposite && !earlier)) {
+				ship_ink[si][ship_ink_len[si]][0] = a;
+				ship_ink[si][ship_ink_len[si]][1] = b;
+				ship_ink[si][ship_ink_len[si]][2] = nt;
+				ship_ink_len[si]++;
+			}
+		}
+	}
+	if (autopilot_trail_debug()) {
+		printf("ink: ship %d keeps %d thin edges\n", si, ship_ink_len[si]);
+	}
+}
+
+int ship_ink_edges(int ship, const vec3_t (**edges)[3]) {
+	if (ship < 0 || ship >= MAX_PILOTS) {
+		return 0;
+	}
+	*edges = (const vec3_t (*)[3])ship_ink[ship];
+	return ship_ink_len[ship];
+}
+
 void ships_draw(bool prepass) {
 	// Where the hulls are, for the ray-traced sun shadow. Gathered before the
 	// models are drawn, because the list replaces the renderer's whole set and
@@ -1435,6 +1670,38 @@ void ship_init(ship_t *self, section_t *section, int pilot, int inv_start_rank) 
 	self->speed = 0;
 	self->ebolt_timer = 0;
 	self->revcon_timer = 0;
+	self->fun_spin = 0;
+	self->fun_immune = 0;
+	self->fun_overdrive = 0;
+	self->fun_guard = 0;
+	self->fun_fire_hold = 0;
+	self->fun_victory = 0;
+	self->fun_rank_heard = 0;
+	self->fun_hoop_cool = 0;
+	self->fun_hits_made = 0;
+	self->fun_spins = 0;
+	self->fun_cells = race_hunt_cells();
+	self->fun_hoops_made = 0;
+	self->fun_hunt_laps = 0;
+	self->fun_out_t = 0;
+	self->fun_points = 0;
+	self->fun_knocks = 0;
+	self->fun_respawn = 0;
+	hunt_events_reset();
+	self->fun_spin_len = 0;
+	self->fun_spin_dir = 1;
+	self->fun_sq = self->fun_sq_v = self->fun_st = self->fun_st_v = 0;
+	self->fun_roulette = 0;
+	self->fun_roulette_type = 0;
+	self->fun_roulette_k = 0;
+	self->fun_alarm = 0;
+	self->fun_guard_timer = 0;
+	self->drift_charge = 0;
+	self->drift_side = 0;
+	self->drift_stage = 0;
+	self->drift_grace = 0;
+	self->drift_boost = 0;
+	self->drift_boost_len = 0;
 	self->special_timer = 0;
 	self->pro_autopilot = false;
 	self->pro_autopilot_speed = 0;
@@ -1477,6 +1744,7 @@ void ship_init(ship_t *self, section_t *section, int pilot, int inv_start_rank) 
 	// previous matrix from a different grid position would report a motion
 	// vector the length of the track on its first drawn frame.
 	self->mat_prev = self->mat;
+	self->mat_motion = mat4_identity();
 
 	self->update_timer = 0;
 	self->last_impact_time = 0;
@@ -1640,6 +1908,12 @@ void ship_init(ship_t *self, section_t *section, int pilot, int inv_start_rank) 
 		// 0.51-0.72 - which is a design question recorded in PLAN.md 9.1, not
 		// changed here.)
 		self->fight_back = (aggression >= 0.85f) ? 1 : 0;
+		// FUN: every rival fights back at every difficulty - a hit there is a
+		// spin-out, not a quarter of the race - at the tier's own rate
+		// (ship_ai.c, fun_attack_tiers).
+		if (race_fun_rules()) {
+			self->fight_back = 1;
+		}
 		self->aggression = aggression;
 		if (autopilot_weapon_debug()) {
 			printf("ai: p%d team %d difficulty %d aggression %.3f fight_back %d thrust_max %.0f\n",
@@ -1957,6 +2231,7 @@ void ship_init_exhaust_plume(ship_t *self) {
 		self->exhaust_nozzle[j].mouth_x = mx;
 		self->exhaust_nozzle[j].mouth_y = my;
 	}
+	ship_ink_edges_build(self, hull, hull_len);
 	free(hull);
 
 	// THE LAMPS (ARRIDOS_POLISH 8b), from the hull's own shape: the wing roots
@@ -2246,6 +2521,8 @@ int ships_exhausts(ship_exhaust_t *out, int max) {
 				.radius_y = ry,
 				.burn = clamp(0.35f + 0.65f * stretch / 250.0f, 0.35f, 1.0f) * throttle,
 				.seed = 0x9e3779b9u * (uint32_t)(i * 3 + j + 1),
+				.overdrive = race_fun_rules() ? clamp(s->fun_overdrive, 0.0f, 1.0f) : 0.0f,
+				.ship = i,
 			};
 		}
 	}
@@ -2264,9 +2541,38 @@ void ship_reset_exhaust_plume(ship_t* self)
 }
 
 
+// The inverse of a matrix whose upper 3x3 is invertible and whose bottom row is
+// 0 0 0 1 (a ship's: rotation and translation, perhaps a scale).
+static mat4_t ship_affine_inverse(const mat4_t *m) {
+	const float *a = m->m;
+	float c00 = a[5] * a[10] - a[9] * a[6], c01 = a[8] * a[6] - a[4] * a[10], c02 = a[4] * a[9] - a[8] * a[5];
+	float det = a[0] * c00 + a[1] * c01 + a[2] * c02;
+	mat4_t r = mat4_identity();
+	if (fabsf(det) < 1e-12f) {
+		return r;
+	}
+	float id = 1.0f / det;
+	// Column-major: element (row i, col j) is m[j * 4 + i].
+	r.m[0] = c00 * id;
+	r.m[4] = c01 * id;
+	r.m[8] = c02 * id;
+	r.m[1] = (a[9] * a[2] - a[1] * a[10]) * id;
+	r.m[5] = (a[0] * a[10] - a[8] * a[2]) * id;
+	r.m[9] = (a[8] * a[1] - a[0] * a[9]) * id;
+	r.m[2] = (a[1] * a[6] - a[5] * a[2]) * id;
+	r.m[6] = (a[4] * a[2] - a[0] * a[6]) * id;
+	r.m[10] = (a[0] * a[5] - a[4] * a[1]) * id;
+	for (int i = 0; i < 3; i++) {
+		r.m[12 + i] = -(r.m[i] * a[12] + r.m[4 + i] * a[13] + r.m[8 + i] * a[14]);
+	}
+	return r;
+}
+
 void ship_draw(ship_t *self) {
 	render_set_prev_model_mat(&self->mat_prev);
 	object_draw(self->model, &self->mat);
+	mat4_t inv = ship_affine_inverse(&self->mat);
+	mat4_mul(&self->mat_motion, &self->mat_prev, &inv);
 	self->mat_prev = self->mat;
 }
 
@@ -2326,6 +2632,60 @@ void ship_update(ship_t *self) {
 	self->dir_up.y = -(cx * cz);
 	self->dir_up.z = (sy * sz) + (cy * sx * cz);
 
+	// FUN's spin-out and the immunity after it run down here, for every ship.
+	if (self->fun_spin > 0.0f) {
+		self->fun_spin = fmaxf(self->fun_spin - system_tick(), 0.0f);
+	}
+	if (self->fun_overdrive > 0.0f) {
+		self->fun_overdrive = fmaxf(self->fun_overdrive - system_tick(), 0.0f);
+	}
+	if (self->fun_victory > 0.0f) {
+		self->fun_victory = fmaxf(self->fun_victory - system_tick(), 0.0f);
+	}
+	if (self->fun_hoop_cool > 0.0f) {
+		self->fun_hoop_cool = fmaxf(self->fun_hoop_cool - system_tick(), 0.0f);
+	}
+	// FUN: a rival chirps as it takes a place from the player (not on the
+	// grid, where the places settle).
+	if (race_fun_rules() && self->pilot == g.pilot && flags_is(self->flags, SHIP_RACING)) {
+		if (self->fun_rank_heard > 0 && self->position_rank > self->fun_rank_heard && self->lap >= 0 && self->fun_spin <= 0.0f) {
+			sfx_t *ch = sfx_play(SFX_FUN_CHIRP);
+			if (ch) {
+				ch->pitch = 1.25f;
+				ch->volume = 0.45f;
+			}
+		}
+		self->fun_rank_heard = (int8_t)self->position_rank;
+	}
+	if (self->fun_immune > 0.0f) {
+		self->fun_immune = fmaxf(self->fun_immune - system_tick(), 0.0f);
+	}
+	if (self->fun_respawn > 0.0f) {
+		self->fun_respawn = fmaxf(self->fun_respawn - system_tick(), 0.0f);
+		if (self->fun_respawn <= 0.0f) {
+			self->fun_cells = race_hunt_cells();
+		}
+	}
+	// And the hull's two springs (ship_fun_bounce), in steps short enough to
+	// stay stable on a long frame.
+	if (self->fun_sq != 0.0f || self->fun_sq_v != 0.0f || self->fun_st != 0.0f || self->fun_st_v != 0.0f) {
+		float left = fminf(system_tick(), 0.1f);
+		while (left > 0.0f) {
+			float dt = fminf(left, 1.0f / 120.0f);
+			left -= dt;
+			self->fun_sq_v += (-FUN_SPRING_W * FUN_SPRING_W * self->fun_sq - 2.0f * FUN_SPRING_ZETA * FUN_SPRING_W * self->fun_sq_v) * dt;
+			self->fun_sq += self->fun_sq_v * dt;
+			self->fun_st_v += (-FUN_SPRING_W * FUN_SPRING_W * self->fun_st - 2.0f * FUN_SPRING_ZETA * FUN_SPRING_W * self->fun_st_v) * dt;
+			self->fun_st += self->fun_st_v * dt;
+		}
+		if (fabsf(self->fun_sq) < 0.0005f && fabsf(self->fun_sq_v) < 0.005f && fabsf(self->fun_st) < 0.0005f && fabsf(self->fun_st_v) < 0.005f) {
+			self->fun_sq = self->fun_sq_v = self->fun_st = self->fun_st_v = 0.0f;
+		}
+	}
+	if (self->fun_roulette > 0.0f) {
+		self->fun_roulette = fmaxf(self->fun_roulette - system_tick(), 0.0f);
+	}
+
 	self->prev_section = self->section;
 
 	// To find the nearest section to the ship, the original source de-emphasizes
@@ -2379,17 +2739,25 @@ void ship_update(ship_t *self) {
 			sfx_play(SFX_POWERUP);
 			int cls = flags_is(self->flags, SHIP_SHIELDED) ? WEAPON_CLASS_PROJECTILE : WEAPON_CLASS_ANY;
 			// 2097 TRACK: 2097's own odds, by position (weapon.c).
-			int type = race_xl_rules() ? weapon_get_xl_type(self) : weapon_get_random_type(cls);
+			bool fun = race_fun_rules();
+			int type = fun ? weapon_get_fun_type(self) : race_xl_rules() ? weapon_get_xl_type(self) : weapon_get_random_type(cls);
 			// With the bank: drawn again (a few times at most) until it is
 			// not one already held and not a third premium weapon.
 			if (ship_weapon_bank_on(self)) {
 				for (int tries = 0; tries < 12 && !ship_weapon_bank_accepts(self, type); tries++) {
-					type = race_xl_rules() ? weapon_get_xl_type(self) : weapon_get_random_type(cls);
+					type = fun ? weapon_get_fun_type(self) : race_xl_rules() ? weapon_get_xl_type(self) : weapon_get_random_type(cls);
 				}
 			}
 			ship_weapon_give(self, type);
+			ship_fun_bounce(self, -4.0f, 0.0f);   // a pop as it lands in the slot
+			// FUN: the item is settled; the roulette runs before it shows.
+			if (fun) {
+				self->fun_roulette = FUN_ROULETTE_TIME;
+				self->fun_roulette_type = (uint8_t)type;
+				self->fun_roulette_k = 0;
+			}
 			if (autopilot_weapon_debug()) {
-				printf("pickup: t=%.2f type %d\n", autopilot_race_seconds(), type);
+				printf("pickup: t=%.2f type %d place %d\n", autopilot_race_seconds(), type, self->position_rank);
 			}
 		}
 		else {
@@ -2477,7 +2845,19 @@ void ship_update(ship_t *self) {
 
 	// Crossed line backwards
 	if (crossed_back) {
-		self->lap--;
+		if (race_hunt_rules() && self->fun_hunt_laps > 0) {
+			self->fun_hunt_laps--;
+		}
+		else {
+			self->lap--;
+		}
+	}
+
+	// HUNT has no last lap: `lap` is held one short of it for good and the
+	// laps past that are counted beside it, so nothing that reads the last
+	// lap or the finish (the fanfare, the flag, the fireworks) ever fires.
+	else if (crossed_fwd && race_hunt_rules() && self->lap + 1 >= NUM_LAPS - 1 && self->lap >= 0) {
+		self->fun_hunt_laps++;
 	}
 
 	// Crossed line forwards
@@ -2488,6 +2868,17 @@ void ship_update(ship_t *self) {
 		if (self->lap > self->max_lap) {
 			self->max_lap = self->lap;
 
+			// FUN: a victory roll over the line, drawn only.
+			if (race_fun_rules() && self->lap == NUM_LAPS) {
+				self->fun_victory = FUN_VICTORY_TIME;
+			}
+			// FUN: a fanfare as the player's last lap begins.
+			if (race_fun_rules() && self->pilot == g.pilot && NUM_LAPS > 1 && self->lap == NUM_LAPS - 1 && !race_endless()) {
+				sfx_t *fan = sfx_play(SFX_FUN_FANFARE);
+				if (fan) {
+					fan->volume = 0.7f;
+				}
+			}
 			if (self->lap > 0 && self->lap <= NUM_LAPS) {
 				g.lap_times[self->pilot][self->lap-1] = self->lap_time;
 				if (self->pilot == g.pilot) {
@@ -2527,7 +2918,7 @@ void ship_update(ship_t *self) {
 	if (section_num_from_line < 0) {
 		section_num_from_line += lap_len;
 	}
-	self->total_section_num = self->lap * lap_len + section_num_from_line;
+	self->total_section_num = (self->lap + self->fun_hunt_laps) * lap_len + section_num_from_line;
 
 	if (self->pilot == g.pilot) {
 		splits_update(self);
@@ -3262,6 +3653,19 @@ void ships_wall_debug(void) {
 		printf("ride: GO+%.3f height %.0f shadow_h %.0f offset %.0f section %d pitch %.3f roll %.3f road %.0f caster %.0f speed %.0f\n", autopilot_race_seconds(), ship_ride_height(p), p->shadow_h, vec3_len(p->shadow_offset), p->section->num, p->angle.x, p->angle.z,
 			track_road_height(p->position, p->section, side, NULL), track_road_height(vec3_add(p->position, p->shadow_offset), p->section, side, NULL), vec3_len(p->velocity));
 	}
+	// Every ship's caster, as drawn (29 Nov): the hull's drawn place and the
+	// caster's height over the continuous road - a replay films rivals.
+	printf("rides:");
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *q = &g.ships[i];
+		if (!q->section) {
+			continue;
+		}
+		int qs = flags_not(q->flags, SHIP_LEFT_SIDE) ? 1 : 0;
+		vec3_t at = vec3(q->mat.m[12], q->mat.m[13], q->mat.m[14]);
+		printf(" %d:%.0f/%.0f", i, track_road_height(at, q->section, qs, NULL), track_road_height(vec3_add(at, q->shadow_offset), q->section, qs, NULL));
+	}
+	printf("\n");
 	static bool extents_printed = false;
 	if (!extents_printed) {
 		extents_printed = true;
@@ -3373,6 +3777,54 @@ void ships_hull_fix_apply(void) {
 			vec3_t ang = vec3(pa.x + interp_wrap_angle(s->angle.x - pa.x) * a, pa.y + interp_wrap_angle(s->angle.y - pa.y) * a, pa.z + interp_wrap_angle(s->angle.z - pa.z) * a);
 			mat4_set_translation(&s->mat, base);
 			mat4_set_yaw_pitch_roll(&s->mat, ang);
+		}
+		// FUN'S SPIN-OUT, DRAWN: two whole turns about the hull's own up axis
+		// over the spin, fast at first and easing to rest facing forward
+		// again. The drawn matrix only; the simulation's is put back after
+		// the world is drawn (ships_hull_fix_restore).
+		if (s->fun_spin > 0.0f && s->fun_spin_len > 0.0f) {
+			float p = 1.0f - clamp(s->fun_spin / s->fun_spin_len, 0.0f, 1.0f);
+			float a = s->fun_spin_dir * 4.0f * (float)M_PI * (1.0f - (1.0f - p) * (1.0f - p));
+			float ca = cosf(a), sa = sinf(a);
+			for (int k = 0; k < 3; k++) {
+				float r = s->mat.m[k], f = s->mat.m[8 + k];
+				s->mat.m[k] = ca * r + sa * f;
+				s->mat.m[8 + k] = -sa * r + ca * f;
+			}
+		}
+		// FUN's ACTING, drawn (session 7): the hull leans further into a
+		// drift as its charge builds - more of the bank it already has - and
+		// rolls once right round over the finish line.
+		if (race_fun_rules()) {
+			float roll = 0.0f;
+			int stage = ship_fun_drift_stage(s);
+			if (s->drift_side != 0 && stage > 0) {
+				roll += (s->angle.z < 0.0f ? -1.0f : 1.0f) * 0.11f * (float)stage * fminf(race_fun_motion(), 2.0f);
+			}
+			if (s->fun_victory > 0.0f) {
+				float p = 1.0f - clamp(s->fun_victory / FUN_VICTORY_TIME, 0.0f, 1.0f);
+				roll += 2.0f * (float)M_PI * p * p * (3.0f - 2.0f * p);
+			}
+			if (roll != 0.0f) {
+				float ca = cosf(roll), sa = sinf(roll);
+				for (int k = 0; k < 3; k++) {
+					float r = s->mat.m[k], u = s->mat.m[4 + k];
+					s->mat.m[k] = ca * r + sa * u;
+					s->mat.m[4 + k] = -sa * r + ca * u;
+				}
+			}
+		}
+		// FUN's squash and stretch, drawn: the hull's own axes scaled, its
+		// volume roughly kept.
+		if (s->fun_sq != 0.0f || s->fun_st != 0.0f) {
+			float fm = fminf(race_fun_motion(), 2.0f);
+			float sq = clamp(s->fun_sq * fm, -0.3f, 0.4f), st = clamp(s->fun_st * fm, -0.25f, 0.4f);
+			float sx = (1.0f + 0.5f * sq) * (1.0f - 0.3f * st), sy = (1.0f - sq) * (1.0f - 0.3f * st), sz = (1.0f + 0.5f * sq) * (1.0f + st);
+			for (int k = 0; k < 3; k++) {
+				s->mat.m[k] *= sx;
+				s->mat.m[4 + k] *= sy;
+				s->mat.m[8 + k] *= sz;
+			}
 		}
 		// THE SHADOW IS ANCHORED TO THE ROAD (28 Nov; the author: "we still see these
 		// occasionally bouncing around, always at speed, and often on bumpy
@@ -3839,6 +4291,13 @@ void ship_collide_with_ship(ship_t *self, ship_t *other) {
 		self->last_impact_time = 0;
 		vec3_t sound_pos = vec3_mulf(vec3_add(self->position, other->position), 0.5);
 		sfx_play_at(SFX_CRUNCH, sound_pos, vec3(0, 0, 0), 1);
+		// FUN's OVERDRIVE: what it touches spins out.
+		if (self->fun_overdrive > 0.0f && other->fun_overdrive <= 0.0f) {
+			ship_fun_hit(other, self, WEAPON_TYPE_OVERDRIVE);
+		}
+		else if (other->fun_overdrive > 0.0f && self->fun_overdrive <= 0.0f) {
+			ship_fun_hit(self, other, WEAPON_TYPE_OVERDRIVE);
+		}
 		race_note_event(RACE_EV_COLLISION, self->pilot, other->pilot, 1.0f);
 		if (autopilot_weapon_debug() && (self->pilot == g.pilot || other->pilot == g.pilot)) {
 			ship_t *me = self->pilot == g.pilot ? self : other, *it = me == self ? other : self;

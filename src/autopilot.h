@@ -36,6 +36,8 @@ int autopilot_renderer(void);
 // race has loaded, and say where. Nothing happens without it.
 void autopilot_dump_atlas(void);
 int autopilot_race_type(void);
+int autopilot_fun_cup(void);
+int autopilot_fun_mission(void);
 
 // True when the load-time bakes should print their working (per-section
 // enclosure profile, occluder soup contents).
@@ -70,6 +72,17 @@ bool autopilot_hud_autopilot(void);
 int autopilot_ship_game(void);
 int autopilot_ship_team(void);
 int autopilot_rules_game(void);
+float autopilot_fun_spin_keep(void);
+float autopilot_fun_hunt_time(void);
+int autopilot_fun_hunt_cells(void);
+float autopilot_fun_spin_time(void);
+float autopilot_fun_spin_immune(void);
+bool autopilot_fun_rescue(void);
+bool autopilot_fun_nemesis(void);
+float autopilot_fun_number(const char *name, float fallback);
+float autopilot_fun_drift(void);
+void autopilot_fun_cartoon(float look[4]);
+int autopilot_fun_look(int fallback);
 int autopilot_field_mix(void);
 int autopilot_grid(void);
 int autopilot_laps(void);
@@ -176,6 +189,9 @@ bool autopilot_exhausts_off(void);
 // WIPEOUT_EXHAUST_SHAPE=0: every ship's flame round, as before 17 Oct.
 bool autopilot_exhaust_round(void);
 bool autopilot_trail_debug(void);
+bool autopilot_rpp_fit(void);
+bool autopilot_force_wall(void);
+bool autopilot_wo3_trail_path(void);
 int autopilot_start_lights(void);
 bool autopilot_game_menu(void);
 bool autopilot_rear_fire(void);

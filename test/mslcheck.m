@@ -8,6 +8,7 @@
 //       -o /tmp/mslcheck test/mslcheck.m && /tmp/mslcheck
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include "render_metal_rows.h"
 #include "render_metal_shaders.h"
 #include "render_metal_sky.h"
 #include "render_metal_gi.h"
@@ -15,7 +16,7 @@ int main(void) {
 	@autoreleasepool {
 		id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
 		if (!dev) { printf("no Metal device\n"); return 2; }
-		NSString *src = [NSString stringWithFormat:@"%sconstant float2 ATLAS_PX = float2(%d.0, %d.0);\nconstant bool LEAN_SHADE = false;\n%s%s%s%s",
+		NSString *src = [NSString stringWithFormat:@"%sconstant float2 ATLAS_PX = float2(%d.0, %d.0);\nconstant bool LEAN_SHADE = false;\n" MP_ROWS_MSL "%s%s%s%s",
 			MSL_PROLOGUE, 2048, 4096, MSL_SKY_COMMON, MSL_BODY, MSL_SKY, MSL_GI];
 		int bad = 0;
 		for (int pass = 0; pass < 3; pass++) {

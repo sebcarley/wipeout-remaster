@@ -8,6 +8,7 @@
 #include "../types.h"
 #include "../render.h"
 #include "../system.h"
+#include "../input.h"
 
 #include "object.h"
 #include "track.h"
@@ -36,6 +37,17 @@ static float director_fov = 0.0f;
 static float fov_spring = 0.0f;
 static float fov_kick = 0.0f;
 
+// FUN's CAMERA (FUN_MODE.md 4.7, session 7): the chase a little closer and
+// lower through a wider lens, so the ship is bigger in the picture and the
+// road rushes more; and LOOK BACK, held. 1 under the FUN rules (a number
+// scales the closeness, WIPEOUT_FUN_CAMERA; 0 is the game's own chase).
+#define FUN_CHASE_BACK  0.90f     // of the chase distance
+#define FUN_CHASE_UP    0.82f     // of its height
+#define FUN_CHASE_FOV   0.07f     // radians wider: 4 degrees
+static float camera_fun(void) {
+	return race_fun_rules() ? clamp(autopilot_fun_number("WIPEOUT_FUN_CAMERA", 1.0f), 0.0f, 2.0f) : 0.0f;
+}
+
 void camera_update_boost_fov(float current_speed, float thrust_max, float dt) {
     if (thrust_max <= 0.0f) return;
     float reference_speed = thrust_max * 30.0f;  // empirical: thrust_max is a force, not a speed
@@ -51,7 +63,7 @@ void camera_update_boost_fov(float current_speed, float thrust_max, float dt) {
     fov_spring += fov_offset_velocity * dt;
     if (fov_spring > BOOST_FOV_MAX) fov_spring = BOOST_FOV_MAX;
     if (fov_spring < 0.0f) fov_spring = 0.0f;
-    g_camera_fov_offset = fov_spring + fov_kick + director_fov;
+    g_camera_fov_offset = fov_spring + fov_kick + director_fov + camera_fun() * FUN_CHASE_FOV;
 }
 
 void camera_reset_boost_fov(void) {
@@ -284,7 +296,7 @@ static void camera_update_race_cinematic(camera_t *camera, ship_t *ship) {
 		float far_back, far_up, far_tilt;
 		chase_far(&far_back, &far_up, &far_tilt);
 		float far = flags_is(ship->flags, SHIP_VIEW_FAR) ? far_back : 1.0f;
-		camera->cine_back = spring(camera->cine_back, &camera->cine_back_v, CINE_BACK * far * (1.0f + stretch), CINE_BACK_TIME, dt);
+		camera->cine_back = spring(camera->cine_back, &camera->cine_back_v, CINE_BACK * far * (1.0f + stretch) * (1.0f - (1.0f - FUN_CHASE_BACK) * camera_fun()), CINE_BACK_TIME, dt);
 
 		// RIDE: the height above the road, eased. Each section's road is its
 		// own plane and they kink at the joins, so the height steps when the
@@ -329,7 +341,7 @@ static void camera_update_race_cinematic(camera_t *camera, ship_t *ship) {
 	vec3_t pos = vec3_sub(ship->position, vec3_mulf(fwd, camera->cine_back));
 	float far_back, far_up, far_tilt;
 	chase_far(&far_back, &far_up, &far_tilt);
-	pos.y -= flags_is(ship->flags, SHIP_VIEW_FAR) ? far_up : 200;
+	pos.y -= (flags_is(ship->flags, SHIP_VIEW_FAR) ? far_up : 200) * (1.0f - (1.0f - FUN_CHASE_UP) * camera_fun());
 	track_face_t *face = track_section_get_base_face(ship->section);
 	float bounce = ride_height(ship, ship->section) - camera->cine_y;
 	pos = vec3_sub(pos, vec3_mulf(face->normal, bounce * CINE_RIDE));
@@ -2433,6 +2445,15 @@ void camera_update(camera_t *camera, ship_t *ship, droid_t *droid) {
 			camera->cine_shake = 0.0f;
 			camera->cine_fov_v = 0.0f;
 			fov_kick = 0.0f;
+		}
+		// FUN's LOOK BACK, held: from just behind the tail, back down the
+		// road at whoever is chasing. The view only; nothing the race reads.
+		if (race_fun_rules() && race_view && !dir.on && flags_is(ship->flags, SHIP_RACING) && ship->section &&
+			(input_state(A_LOOK_BACK) > 0.5f || autopilot_fun_number("WIPEOUT_FUN_LOOK_BACK", 0.0f) > 0.0f)) {
+			vec3_t up = track_section_get_base_face(ship->section)->normal;
+			vec3_t d = vec3_mulf(ship->dir_forward, -1.0f);
+			camera->position = vec3_add(vec3_add(ship->position, vec3_mulf(d, 420.0f)), vec3_mulf(up, 170.0f));
+			camera->angle = vec3(-atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)), -atan2f(d.x, d.z), 0.0f);
 		}
 	}
 	camera->real_velocity = vec3_mulf(vec3_sub(camera->position, camera->last_position), 1.0/system_tick());

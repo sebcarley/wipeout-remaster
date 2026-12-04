@@ -621,6 +621,11 @@ typedef struct {
 	// its painting was only ever the placeholder for the live picture.
 	uint32_t screen_texture2;
 	uint8_t screen_tint[3];
+	// DARKER INTERIORS (30 Nov; the author: "Make Firestar's interior sections
+	// darker"): stops the exposure is held DOWN by under a roof, by day and
+	// at night (race.c measures the roof; render_set_exposure_interior). The
+	// meter would otherwise expose a lamp-lit hall as bright as the open air.
+	float interior_darken, interior_darken_night;
 } content_pack_t;
 
 // The pack for a circuit, or NULL. Circuit indices are game.h's.
@@ -631,12 +636,17 @@ bool content_has_pack(int circuit);
 // RANDOM WEATHER (22 Oct): 0 the pack's, 1 DRY, 2 RAIN, 3 MIST, 4 RANDOM (by
 // `roll`); set before content_apply at a race's load.
 void content_set_weather(int circuit, int mode, uint32_t roll);
+void content_set_fun_look(int circuit);   // FUN's own sky, over the weather's copy (content.c)
 int content_weather_mode(void);
 
 // Hand the current circuit's pack to the renderer: load its materials and
 // bind every registered texture whose hash the pack names. Called once per
 // race after the scene is loaded; a no-op where there is no pack.
 void content_apply(int circuit);
+// FUN's CARTOON look is in force this race (content.c), and the circuit's
+// cartoon road colours: 0 the deck, 1 and 2 the kerb's two (linear albedo).
+bool content_fun_cartoon(void);
+const float *content_fun_road_colour(int which);
 
 // Whether a registered texture is TERRAIN in the circuit's pack - bound to a
 // SURFACE material, which on Arridos is the sandstone and the cliff faces.

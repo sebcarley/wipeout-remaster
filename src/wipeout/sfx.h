@@ -78,6 +78,25 @@ typedef enum {
 	// A CIRCUIT'S OWN AMBIENCE off the disc (15 Nov): WipEout 3's
 	// trackNN/ambient1.vag, loaded for the race (sfx_load_track_ambience).
 	SFX_TRACK_AMBIENCE,
+	// FUN'S INCOMING ALERT (29 Nov; the author: "We don't want a klaxon, but a subtle
+	// 'yellow alert' type sound"): a soft rising whoop, synthesised at load
+	// (sfx_synth_fun_alert).
+	SFX_FUN_ALERT,
+	// FUN'S SOUNDS (FUN_MODE.md 4.8, session 8), synthesised at load
+	// (sfx_synth_fun_set): the roulette's tick and the sting it lands on, a
+	// drift chirp (pitched by stage), a boost whoosh, the slide whistle of a
+	// spin-out, the hunter's alarm, the FINAL LAP fanfare, a droid's chirp,
+	// an electric zap (STATIC, PULSE) and overdrive's power-up.
+	SFX_FUN_TICK,
+	SFX_FUN_STING,
+	SFX_FUN_DRIFT,
+	SFX_FUN_BOOST,
+	SFX_FUN_SPIN,
+	SFX_FUN_HUNTER,
+	SFX_FUN_FANFARE,
+	SFX_FUN_CHIRP,
+	SFX_FUN_ZAP,
+	SFX_FUN_POWER,
 	SFX_SOURCES_COUNT,
 } sfx_source_t;
 

@@ -87,6 +87,61 @@ static vec3_t pro_left_of(section_t *section, float *half_width);
 static float ai_pace_of(ship_t *o) {
 	return o->rival_pilot ? vec3_len(o->velocity) / 8.0f : o->speed;
 }
+// ---------------------------------------------------------------------------
+// FUN'S PACK (FUN_MODE.md 4.5, session 4). Under the FUN rules the field is
+// held closer round the player both ways, every rival fights back at every
+// difficulty, one rival is the player's NEMESIS, and the four grid teams have
+// temperaments. Each number has a harness name for a sweep
+// (autopilot_fun_number); none of it is in force outside FUN.
+#define FUN_BAND          0.6f    // the catch-up band ahead, as a share of the twelve-ship band
+#define FUN_BAND_FAR      400     // sections: a ship ahead is never let go for good
+#define FUN_STANDOFF      10      // sections behind a player in 1st or 2nd: all the way to its tail, the 1995 rule (45 otherwise)
+#define FUN_STRING        6       // sections between the ships queued behind (15 otherwise)
+// THE RUBBER BAND BEHIND. MEASURED before it (session 4, MEDIUM, Venom, three
+// circuits by three seeds): PILOT+ won every race with the field 290-450
+// sections behind at the line and a rival within five sections 45% of the
+// time, and a nemesis drawn from a slow seat fell 200 sections back - the
+// circuit's catch-up speed is a fixed amount over a rival's own pace, and a
+// quick player simply outruns it. Under FUN a ship further behind the player
+// than its place in the queue runs at FUN_CATCHUP times the PLAYER'S pace if
+// that is more (the nemesis FUN_NEMESIS_CATCHUP), with the acceleration to
+// get there.
+#define FUN_CATCHUP          1.05f
+#define FUN_NEMESIS_CATCHUP  1.12f
+#define FUN_CATCHUP_ACCEL    70.0f
+#define FUN_START_RUN        12.0f   // seconds a rival may run away from the grid
+#define FUN_NEMESIS_GAP   3       // sections behind the player the nemesis holds
+// Seconds between the nemesis's own shots at the player, by difficulty.
+// MEASURED at a flat 10 s on MEDIUM: 3.2-5.4 of the player's spin-outs a
+// three-lap race were the nemesis's, most for the slowest driver.
+static const float fun_nemesis_cool[4] = {20.0f, 14.0f, 10.0f, 8.0f};
+static bool fun_is_nemesis(const ship_t *self) {
+	return race_fun_rules() && g.fun_nemesis >= 0 && self->pilot == g.fun_nemesis;
+}
+// The player's pace in a path rival's units (its velocity settles at eight
+// times a rival's `speed`).
+static float fun_player_pace(ship_t *player) {
+	return player->pro_autopilot ? player->pro_autopilot_speed : vec3_len(player->velocity) / 8.0f;
+}
+// TEMPERAMENTS, by grid team: AG Systems plain; Auricom HOARDS (fires less
+// often, but as a ship four places further back would - the bigger items);
+// Qirex MINES (drops them half as often again when just ahead); FEISAR
+// TAILGATES (queues five sections closer behind the player).
+typedef struct { int fire_shift, rank_shift, mine_to, tail_closer; } fun_temper_t;
+static fun_temper_t fun_temper(const ship_t *self) {
+	static const fun_temper_t plain = {0, 0, 52, 0};
+	static const fun_temper_t by_team[NUM_TEAMS] = {
+		[TEAM_AG_SYSTEMS] = {0, 0, 52, 0},
+		[TEAM_AURICOM]    = {4, 4, 52, 0},
+		[TEAM_QIREX]      = {0, 0, 58, 0},
+		[TEAM_FEISAR]     = {0, 0, 52, 5},
+	};
+	if (!race_fun_rules() || autopilot_fun_number("WIPEOUT_FUN_TEMPER", 1.0f) <= 0.0f) {
+		return plain;
+	}
+	return by_team[clamp(def.pilots[clamp(self->pilot, 0, MAX_PILOTS - 1)].team, 0, NUM_TEAMS - 1)];
+}
+
 static bool ai_traffic_on(void) {
 	static int on = -1;
 	if (on < 0) {
@@ -527,6 +582,9 @@ static int ai_band_far(void) {
 		const char *e = getenv("WIPEOUT_AI_BAND_FAR");
 		v = e ? atoi(e) : AI_BAND_FAR_12;
 	}
+	if (race_fun_rules()) {
+		return FUN_BAND_FAR;
+	}
 	return ai_field_scaled() ? v : 150;
 }
 
@@ -573,6 +631,9 @@ static int ai_band_far(void) {
 // (2.7, 2.7, 3.1 - inside the noise).
 #define AI_STRING 15
 static int ai_string(void) {
+	if (race_fun_rules()) {
+		return (int)autopilot_fun_number("WIPEOUT_FUN_STRING", FUN_STRING);
+	}
 	static int v = -1;
 	if (v < 0) {
 		const char *e = getenv("WIPEOUT_AI_STRING");
@@ -597,6 +658,9 @@ static float ai_band_base(void) {
 	return v;
 }
 static int ai_standoff(void) {
+	if (race_fun_rules()) {
+		return (int)autopilot_fun_number("WIPEOUT_FUN_STANDOFF", FUN_STANDOFF);
+	}
 	static int v = -1;
 	if (v < 0) {
 		const char *e = getenv("WIPEOUT_AI_STANDOFF");
@@ -606,6 +670,15 @@ static int ai_standoff(void) {
 }
 // How far ahead of the player this ship may get before it waits.
 static float ai_band_limit(ship_t *self, ship_t *player) {
+	// FUN: the nemesis never leads the player by more than its own gap, and
+	// the whole band ahead is FUN_BAND of the twelve-ship one.
+	if (fun_is_nemesis(self)) {
+		return 4.0f;
+	}
+	if (race_fun_rules()) {
+		float k = autopilot_fun_number("WIPEOUT_FUN_BAND", FUN_BAND);
+		return (NUM_PILOTS - self->position_rank) * 15.0f * k * AI_BAND_12 * (float)(BASE_PILOTS - 1) / (float)max(NUM_PILOTS - 1, 1);
+	}
 	if (ai_field_scaled() && ai_band_step() > 0.0f) {
 		// Never more than AI_BAND_CAP: uncapped, the leaders got 80 sections
 		// and more away from a player still at the back of the grid's queue,
@@ -632,8 +705,26 @@ static bool ai_shot_called_by_other(ship_t *self) {
 	return false;
 }
 
+// FUN: every tier fires (EASY included), one look in ten at EASY to one in
+// four at ULTRA before the field's scaling; one look, one shot.
+static const ai_attack_t fun_attack_tiers[4] = {
+	{58, true, true},
+	{54, true, true},
+	{50, true, true},
+	{48, true, true},
+};
+
 static ai_attack_t ai_attack(void) {
 	ai_attack_t a = ai_attack_tiers[save.ai_difficulty <= 3 ? save.ai_difficulty : 1];
+	if (race_fun_rules()) {
+		a = fun_attack_tiers[save.ai_difficulty <= 3 ? save.ai_difficulty : 1];
+		a.fire_from = clamp(a.fire_from + (int)autopilot_fun_number("WIPEOUT_FUN_ATTACK", 0.0f), 32, 63);
+		// HUNT: nobody singles the player out - it is one target among
+		// twelve in the fights below (ship_ai_consider_fight).
+		if (race_fun_melee()) {
+			a.fire_from = 63;
+		}
+	}
 	if (ai_field_scaled()) {
 		a.fire_from = 64 - (int)((64 - a.fire_from) * (float)(BASE_PILOTS - 1) / (NUM_PILOTS - 1) + 0.5f);
 	}
@@ -659,6 +750,11 @@ static ai_attack_t ai_attack(void) {
 // and no ship is ever just behind it.
 void ship_ai_decide_attack(ship_t *self, int chance) {
 	ai_attack_t attack = ai_attack();
+	// FUN: a hoarder fires less often; the nemesis, saving its shots for the
+	// player, more.
+	if (race_fun_rules()) {
+		attack.fire_from = clamp(attack.fire_from + fun_temper(self).fire_shift - (fun_is_nemesis(self) ? 6 : 0), 32, 63);
+	}
 	// RIVALS: an aggrieved ship thinks twice about letting the player past -
 	// a second roll, so the 25% that fires becomes 44%, and one grudge is
 	// spent on it. Only with the toggle on, so the stock draw is untouched.
@@ -703,7 +799,11 @@ void ship_ai_decide_attack(ship_t *self, int chance) {
 	}
 	// 2097 TRACK: 2097's forward weapons (weapon.c), announced by their
 	// nearest voice - 2097's own, from its sample bank (sfx.c).
-	if (race_xl_rules()) {
+	if (race_fun_rules()) {
+		type = weapon_get_fun_attack_type(self->position_rank + fun_temper(self).rank_shift, chance);
+		voice = weapon_voice(type, type == WEAPON_TYPE_ROCKET ? SFX_VOICE_ROCKETS : type == WEAPON_TYPE_MISSILE ? SFX_VOICE_MISSILE : SFX_VOICE_SHOCKWAVE);
+	}
+	else if (race_xl_rules()) {
 		type = weapon_get_xl_attack_type(chance);
 		voice = weapon_voice(type, type == WEAPON_TYPE_ROCKET ? SFX_VOICE_ROCKETS : type == WEAPON_TYPE_MISSILE ? SFX_VOICE_MISSILE : SFX_VOICE_SHOCKWAVE);
 	}
@@ -781,7 +881,61 @@ static void ship_ai_consider_flare(ship_t *self) {
 // fight_back ships take part, which keeps EASY quiet as it is today. No
 // announcer - the announcer calls what is coming at the PLAYER, and this is not.
 
+// FUN'S NEMESIS spends its pickups on the player and nobody else: whenever
+// it is armed and the player is one to RIVAL_RANGE sections ahead, a missile
+// (one time in four an e-bolt), then FUN_NEMESIS_COOL before the next. Built
+// on the grudge's own answer below, with the grudge taken as read.
+static void ship_ai_nemesis_fire(ship_t *self) {
+	self->rival_timer -= system_tick();
+	if (self->rival_timer > 0) {
+		return;
+	}
+	self->rival_timer = 1.0f;
+	ship_t *player = &g.ships[g.pilot];
+	int ahead = player->total_section_num - self->total_section_num;
+	if (self->weapon_type == WEAPON_TYPE_NONE || flags_is(self->flags, SHIP_SHIELDED) || flags_not(self->flags, SHIP_RACING) ||
+		flags_not(player->flags, SHIP_RACING) || self->fun_spin > 0.0f || weapons_queued(self) || ahead < 1 || ahead > RIVAL_RANGE) {
+		return;
+	}
+	int type = (rand_int(0, 4) == 0) ? WEAPON_TYPE_EBOLT : WEAPON_TYPE_MISSILE;
+	self->weapon_type = type;
+	self->weapon_target = player;
+	sfx_play_at(weapon_voice(type, type == WEAPON_TYPE_MISSILE ? SFX_VOICE_MISSILE : SFX_VOICE_SHOCKWAVE), self->position, self->velocity, 1);
+	weapons_fire_delayed(self, type);
+	self->rival_timer = autopilot_fun_number("WIPEOUT_FUN_NEMESIS_COOL", fun_nemesis_cool[save.ai_difficulty <= 3 ? save.ai_difficulty : 1]);
+	if (autopilot_weapon_debug()) {
+		printf("fun: t=%.2f the nemesis p%d fires type %d at the player, %d sections ahead\n", autopilot_race_seconds(), self->pilot, type, ahead);
+	}
+}
+
+// FUN: an armed rival with a shot coming for it raises a shield, one time in
+// three, and thinks about the next threat two seconds later.
+static void ship_ai_consider_shield(ship_t *self) {
+	self->fun_guard_timer -= system_tick();
+	if (self->fun_guard_timer > 0 || self->weapon_type == WEAPON_TYPE_NONE || flags_is(self->flags, SHIP_SHIELDED) ||
+		flags_not(self->flags, SHIP_RACING) || self->fun_immune > 0.0f || weapons_queued(self)) {
+		return;
+	}
+	float eta = 0;
+	bool homing = false;
+	if (weapons_incoming(self, &eta, &homing) <= 0 || eta > 1.2f) {
+		return;
+	}
+	self->fun_guard_timer = 2.0f;
+	if (rand_int(0, 3) == 0) {
+		self->weapon_type = WEAPON_TYPE_SHIELD;
+		weapons_fire(self, self->weapon_type);
+		if (autopilot_weapon_debug()) {
+			printf("fun: t=%.2f p%d shields against an incoming shot\n", autopilot_race_seconds(), self->pilot);
+		}
+	}
+}
+
 static void ship_ai_consider_rival(ship_t *self) {
+	if (fun_is_nemesis(self)) {
+		ship_ai_nemesis_fire(self);
+		return;
+	}
 	if (!save.rivals || !self->fight_back) {
 		return;
 	}
@@ -857,10 +1011,19 @@ static float ai_fight(void) {
 }
 
 static void ship_ai_consider_fight(ship_t *self) {
-	if (!self->fight_back || ai_fight() <= 0.0f || RACE_SOLO()) {
+	if (!self->fight_back || ai_fight() <= 0.0f || RACE_SOLO() || fun_is_nemesis(self)) {
 		return;
 	}
-	self->fight_timer -= system_tick() * ai_fight();
+	// HUNT: everyone fights everyone, the player included, twice as often
+	// and on one look in three (measured: at three times and one in two a
+	// battle was over in a minute and a half).
+	bool hunt = race_fun_melee();
+	// ...but not in a HUNT's first fifteen seconds: the grid is one scrum, and
+	// whoever comes through it from the back was shot three times on the way.
+	if (hunt && race_hunt_rules() && race_hunt_left() > autopilot_fun_hunt_time() - 15.0f) {
+		return;
+	}
+	self->fight_timer -= system_tick() * ai_fight() * (hunt ? 2.0f : 1.0f);
 	if (self->fight_timer > 0) {
 		return;
 	}
@@ -876,7 +1039,7 @@ static void ship_ai_consider_fight(ship_t *self) {
 	for (int i = 0; i < NUM_PILOTS; i++) {
 		ship_t *other = &g.ships[i];
 		int ahead = other->total_section_num - self->total_section_num;
-		if (other == self || i == g.pilot || ahead < 1 || ahead >= best
+		if (other == self || (i == g.pilot && !hunt) || ahead < 1 || ahead >= best
 			|| flags_is(other->flags, SHIP_ELIMINATED | SHIP_SHIELDED) || flags_not(other->flags, SHIP_VISIBLE)) {
 			continue;
 		}
@@ -887,7 +1050,7 @@ static void ship_ai_consider_fight(ship_t *self) {
 		return;
 	}
 	static const int one_in[4] = { 5, 5, 4, 3 };
-	int roll = rand_int(0, one_in[save.ai_difficulty <= 3 ? save.ai_difficulty : 1]);
+	int roll = rand_int(0, hunt ? 3 : one_in[save.ai_difficulty <= 3 ? save.ai_difficulty : 1]);
 	int kind = rand_int(0, 5);
 	if (roll != 0) {
 		return;
@@ -994,6 +1157,9 @@ void ship_ai_update_race(ship_t *self) {
 		ship_ai_consider_flare(self);
 		ship_ai_consider_rival(self);
 		ship_ai_consider_fight(self);
+		if (race_fun_rules() && autopilot_fun_number("WIPEOUT_FUN_SHIELDS", 1.0f) > 0.0f) {
+			ship_ai_consider_shield(self);
+		}
 		// Harness only: the timedemo's MAYHEM (autopilot.c), at the ship ahead.
 		int mayhem = race_replay_inject(self->pilot, 1, autopilot_mayhem_due(self->pilot));
 		if (mayhem > 0) {
@@ -1318,6 +1484,15 @@ static void ship_ai_drive_x(ship_t *self, vec3_t *decide_only) {
 	// How close behind the player THIS ship is hurried to: the stand-off, and
 	// AI_STRING more for each ship between it and the player.
 	int hurry_to = lead_standoff + ai_string() * max(self->position_rank - player->position_rank - 1, 0);
+	// FUN: a tailgating team queues closer; the nemesis is hurried all the
+	// way to its own gap behind the player, wherever the player is placed.
+	bool nemesis = fun_is_nemesis(self);
+	if (race_fun_rules()) {
+		hurry_to = max(hurry_to - fun_temper(self).tail_closer, 3);
+		if (nemesis) {
+			hurry_to = (int)autopilot_fun_number("WIPEOUT_FUN_NEMESIS_GAP", FUN_NEMESIS_GAP);
+		}
+	}
 
 
 	if (flags_not(self->flags, SHIP_FLYING)) {
@@ -1343,6 +1518,15 @@ static void ship_ai_drive_x(ship_t *self, vec3_t *decide_only) {
 			// Accelerate remote ships away at start, start_accelerate_count set in
 			// InitShipData and is an exponential progression
 
+			// FUN: the 1995 start lets the front of the grid run away at 1,200
+			// over its pace for a long time (MEASURED: 78 s for a ship from
+			// the third row), which is most of a lap with the field out of
+			// sight. Under FUN it is FUN_START_RUN at most, and the nemesis
+			// comes back for the player almost at once.
+			if (race_fun_rules()) {
+				float most = nemesis ? 3.0f : autopilot_fun_number("WIPEOUT_FUN_START_RUN", FUN_START_RUN);
+				self->start_accelerate_timer = fminf(self->start_accelerate_timer, most);
+			}
 			if (self->start_accelerate_timer > 0) {
 				self->start_accelerate_timer -= system_tick();
 				self->update_timer = 0;
@@ -1373,8 +1557,14 @@ static void ship_ai_drive_x(ship_t *self, vec3_t *decide_only) {
 				// it to make a challenge when the player fouls up
 
 				self->ai_pace_want = self->remote_thrust_max + (section_diff < -hurry_to ? behind_speed : 0);
-				if (((self->remote_thrust_max + (section_diff < -hurry_to ? behind_speed : 0)) > self->speed)) {
-					self->speed += self->remote_thrust_mag * 30 * system_tick();
+				float accel = self->remote_thrust_mag;
+				if (race_fun_rules() && section_diff < -hurry_to && flags_is(player->flags, SHIP_RACING)) {
+					float k = autopilot_fun_number(nemesis ? "WIPEOUT_FUN_NEMESIS_CATCHUP" : "WIPEOUT_FUN_CATCHUP", nemesis ? FUN_NEMESIS_CATCHUP : FUN_CATCHUP);
+					self->ai_pace_want = fmaxf(self->ai_pace_want, fun_player_pace(player) * k);
+					accel = fmaxf(accel, FUN_CATCHUP_ACCEL);
+				}
+				if (self->ai_pace_want > self->speed) {
+					self->speed += accel * 30 * system_tick();
 				}
 			}
 
@@ -1398,18 +1588,19 @@ static void ship_ai_drive_x(ship_t *self, vec3_t *decide_only) {
 						else if ((chance < 40) || (self->weapon_type == WEAPON_TYPE_NONE)) { // Ship will try to block you
 							ship_ai_choose_block(self);
 						}
-						else if ((chance >= 40) && (chance < 52)) {	// Ship will attempt to drop mines in your path
+						else if ((chance >= 40) && (chance < fun_temper(self).mine_to)) {	// Ship will attempt to drop mines in your path (FUN: a mining team more often)
 							ship_ai_choose_block(self);
 							if (flags_not(self->flags, SHIP_SHIELDED) && flags_is(self->flags, SHIP_RACING)) {
 								sfx_play_at(SFX_VOICE_MINES, self->position, self->velocity, 1);
 								// One drop in four is a GRAVITY MINE, one shield
 								// in four a REFLECTOR, with EXTRA WEAPONS (by the
 								// roll already made: no draw of their own).
-								self->weapon_type = (save.extra_weapons && chance % 4 == 0) ? WEAPON_TYPE_GRAVITY : WEAPON_TYPE_MINE;
+								self->weapon_type = (save.extra_weapons && chance % 4 == 0) ? WEAPON_TYPE_GRAVITY
+									: (race_rules_game() == 2 && autopilot_force_wall() && chance % 4 == 1) ? WEAPON_TYPE_FORCE_WALL : WEAPON_TYPE_MINE;
 								weapons_fire_delayed(self, self->weapon_type);
 							}
 						}
-						else if ((chance >= 52) && (chance < 64)) {	// Ship will raise its shield
+						else if ((chance >= fun_temper(self).mine_to) && (chance < 64)) {	// Ship will raise its shield
 							ship_ai_choose_block(self);
 							if (flags_not(self->flags, SHIP_SHIELDED)) {
 								self->weapon_type = (save.extra_weapons && chance % 4 == 0) ? WEAPON_TYPE_REFLECTOR : WEAPON_TYPE_SHIELD;
@@ -1488,16 +1679,23 @@ static void ship_ai_drive_x(ship_t *self, vec3_t *decide_only) {
 				self->update_timer -= system_tick();
 
 
+				// FUN: a ship still short of its place in the queue (the
+				// nemesis's three sections, a tailgater's five) is on the
+				// rubber band here too, or it settles ten sections back.
+				float fun_want = 0.0f;
+				if (race_fun_rules() && section_diff < -hurry_to && flags_is(player->flags, SHIP_RACING)) {
+					fun_want = fun_player_pace(player) * autopilot_fun_number(nemesis ? "WIPEOUT_FUN_NEMESIS_CATCHUP" : "WIPEOUT_FUN_CATCHUP", nemesis ? FUN_NEMESIS_CATCHUP : FUN_CATCHUP);
+				}
 				if (flags_is(self->flags, SHIP_OVERTAKEN)) {
-					self->ai_pace_want = self->remote_thrust_max + (hurry_to > 10 ? 0 : 700);
-					if ((self->remote_thrust_max + (hurry_to > 10 ? 0 : 700)) > self->speed) {
-						self->speed += self->remote_thrust_mag * 2 * 30 * system_tick();
+					self->ai_pace_want = fmaxf(self->remote_thrust_max + (hurry_to > 10 ? 0 : 700), fun_want);
+					if (self->ai_pace_want > self->speed) {
+						self->speed += fmaxf(self->remote_thrust_mag * 2, fun_want > 0.0f ? FUN_CATCHUP_ACCEL : 0.0f) * 30 * system_tick();
 					}
 				}
 				else {
-					self->ai_pace_want = self->remote_thrust_max + (hurry_to > 10 ? 0 : behind_speed);
-					if (((self->remote_thrust_max + (hurry_to > 10 ? 0 : behind_speed)) > self->speed)) {
-						self->speed += self->remote_thrust_mag * 30 * system_tick();
+					self->ai_pace_want = fmaxf(self->remote_thrust_max + (hurry_to > 10 ? 0 : behind_speed), fun_want);
+					if (self->ai_pace_want > self->speed) {
+						self->speed += fmaxf(self->remote_thrust_mag, fun_want > 0.0f ? FUN_CATCHUP_ACCEL : 0.0f) * 30 * system_tick();
 					}
 				}
 			}
@@ -1572,6 +1770,22 @@ static void ship_ai_drive_x(ship_t *self, vec3_t *decide_only) {
 				if ((self->remote_thrust_max > self->speed)) {
 					self->speed += self->remote_thrust_mag * 30 * system_tick();
 				}
+			}
+		}
+
+		// FUN'S NEMESIS HOLDS STATION (the harness's rank hold is the model,
+		// ship_player_hold_rank): hurried to its gap behind the player by the
+		// rules above, and once there no faster than the player, so it sits
+		// on the tail instead of going by; ahead of the player it eases off
+		// until it is behind again. Never under three tenths of its own
+		// pace, so a player stopped against a wall does not park it.
+		if (nemesis && self != player && self->start_accelerate_timer <= 0 && flags_is(player->flags, SHIP_RACING)) {
+			float pp = fun_player_pace(player);
+			float cap = section_diff > 0 ? pp * 0.85f : section_diff >= -hurry_to ? pp : -1.0f;
+			if (cap >= 0.0f) {
+				cap = fmaxf(cap, self->remote_thrust_max * 0.3f);
+				self->speed = fminf(self->speed, cap);
+				self->ai_pace_want = fminf(self->ai_pace_want, cap);
 			}
 		}
 

@@ -45,6 +45,13 @@ build-xcode/Debug/wipEout.app/
 
 /wipEout-app.zip
 
+# Build output and packed apps: made on this machine, never tracked (3 Dec).
+# After a fresh clone, regenerate the Xcode project with the cmake line in
+# CLAUDE.md.
+/build-xcode/
+/*.app/
+/Wipeout.zip
+
 
 # The Xcode build folder (the working repository tracks its own).
 /build-xcode/

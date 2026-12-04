@@ -977,6 +977,15 @@ void object_draw(Object *object, mat4_t *mat) {
 			if (object->lit) {
 				render_set_effect(0, 2, 0);
 			}
+			// FUN: a lit object's sprites - its trees, bushes, cacti - sway and
+			// shake as ships pass (scene.c), about their foot.
+			float fun_lean = 0.0f, fun_stretch = 1.0f;
+			bool fun_sway = object->lit && scene_fun_sprite_sway(
+				vec3(object->origin.x + vertex[coord0].x, object->origin.y + vertex[coord0].y + drop, object->origin.z + vertex[coord0].z),
+				(float)poly.spr->height, true, &fun_lean, &fun_stretch);
+			if (fun_sway) {
+				render_set_sprite_sway(fun_lean, fun_stretch, false);
+			}
 			render_push_sprite(
 				vec3(
 					vertex[coord0].x,
@@ -990,6 +999,9 @@ void object_draw(Object *object, mat4_t *mat) {
 					: poly.spr->color,
 				poly.spr->texture
 			);
+			if (fun_sway) {
+				render_set_sprite_sway(0.0f, 1.0f, false);
+			}
 			if (object->lit) {
 				render_set_effect(0, 0, 0);
 			}

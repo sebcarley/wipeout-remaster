@@ -209,7 +209,7 @@ static void preview_model(Object *model, float z) {
 // plays it through the director.
 #define REPLAY_ROWS 12
 static char replay_row_file[REPLAY_ROWS][96];
-static char replay_row_label[REPLAY_ROWS][48];
+static char replay_row_label[REPLAY_ROWS][56];
 static int64_t replay_row_date[REPLAY_ROWS];
 static int replay_rows = 0;
 
@@ -298,7 +298,7 @@ static void page_replays_init(menu_t *menu) {
 				int ms = (int)(info.race_time * 1000.0f);
 				snprintf(what, sizeof(what), "%d:%02d.%d", ms / 60000, (ms / 1000) % 60, (ms % 1000) / 100);
 			}
-			snprintf(replay_row_label[at], sizeof(replay_row_label[0]), "%.14s %s %s %s", circuit, race_class_short(info.race_class), what, when);
+			snprintf(replay_row_label[at], sizeof(replay_row_label[0]), "%s%.14s %s %s %s", info.stale ? "OLD " : "", circuit, race_class_short(info.race_class), what, when);
 			if (replay_rows < REPLAY_ROWS) {
 				replay_rows++;
 			}
@@ -1195,7 +1195,9 @@ static void page_options_assists_init(menu_t *menu) {
 	menu_page_add_toggle(page, save.start_boost_easy != 0, "START BOOST", opts_start_boost, len(opts_start_boost), toggle_start_boost);
 	menu_page_add_toggle(page, save.rewind != 0, "REWIND", opts_off_on, len(opts_off_on), toggle_rewind);
 	menu_page_add_toggle(page, save.ai_fair != 0, "AI MANNERS", opts_ai_manners, len(opts_ai_manners), toggle_ai_fair);
-	menu_page_add_toggle(page, save.slipstream != 0, "SLIPSTREAM", opts_off_on, len(opts_off_on), toggle_slipstream);
+	if (!SLIPSTREAM_PARKED) {
+		menu_page_add_toggle(page, save.slipstream != 0, "SLIPSTREAM", opts_off_on, len(opts_off_on), toggle_slipstream);
+	}
 	menu_page_add_toggle(page, save.ghost != 0, "TIME TRIAL GHOST", opts_off_on, len(opts_off_on), toggle_ghost);
 	menu_page_add_toggle(page, save.place_markers != 0, "PLACE MARKERS EXP.", opts_off_on, len(opts_off_on), toggle_place_markers);
 }
@@ -2115,7 +2117,15 @@ static void page_track_init(menu_t *menu);
 static void page_series_init(menu_t *menu);
 
 static const char *opts_setup_class[] = {"VENOM", "VENOM+", "RAPIER", "PHANTOM"};   // race_class_by_order()
-static const char *opts_setup_rules[3];
+static const char *opts_setup_rules[4];
+// FUN (FUN_MODE.md): the fourth RULES entry. Its MODE row is its own - the
+// look is the mode - and so are its LAPS (with a 2) and its CLASS.
+static const char *opts_setup_fun[] = {"CARTOON RACE", "VECTRON RACE", "CARTOON HUNT", "VECTRON HUNT"};   // CARTOON BATTLE and VECTRON BATTLE join them with HUNT
+static const char *opts_setup_fun_look[] = {"CARTOON", "VECTRON"};
+static const char *opts_setup_fun_laps[] = {"2", "3", "4", "5"};
+static const int fun_laps_by_row[4] = {1, 0, 2, 3};   // save.fun_laps: 0 three, 1 two, 2 four, 3 five
+static const int fun_laps_row[4] = {1, 0, 2, 3};
+static int setup_plain_class = -1;   // the class the other rule sets race, while FUN shows its own
 static const char *opts_setup_play[] = {"RACE", "ZONE", "VECTOR RACE", "VECTOR ZONE"};
 static const char *opts_setup_look[] = {"NORMAL", "VECTOR"};
 static const char *opts_setup_field[] = {"ALL THREE GAMES", "AS MY SHIP"};
@@ -2124,6 +2134,19 @@ enum { SETUP_CLASS, SETUP_RULES, SETUP_PLAY, SETUP_FIELD, SETUP_GO, SETUP_LAPS }
 static const char *opts_setup_laps[] = {"3", "4", "5"};
 static int setup_rows[8];
 static int setup_rows_len;
+
+// FUN needs the Metal renderer (its two looks are the CINEMATIC tier's, and
+// a tier across renderers takes a restart) and 2097's data, whose rules it
+// is built on. Not in the harness's old menu chain.
+static bool fun_available(void) {
+	return vector_available() && race_game_available(1) && !menu_legacy;
+}
+
+static bool setup_fun(void) {
+	return save.menu_rules_game == 4 && fun_available();
+}
+
+static void setup_rebuild(menu_t *menu);
 
 static int setup_play_mode(void) {
 	int mode = clamp(save.menu_play_mode, 0, 3);
@@ -2137,11 +2160,32 @@ static int setup_play_mode(void) {
 }
 
 static void toggle_setup_class(menu_t *menu, int data) {
+	if (setup_fun()) {
+		save.fun_class = race_class_by_order(data);
+		save.is_dirty = true;
+		return;
+	}
 	g.race_class = race_class_by_order(data);
+	setup_plain_class = g.race_class;
 }
 
 static void toggle_setup_rules(menu_t *menu, int data) {
-	save.menu_rules_game = tab_games[clamp(data, 0, tab_games_len - 1)] + 1;
+	bool was_fun = setup_fun();
+	save.menu_rules_game = (fun_available() && data >= tab_games_len) ? 4 : tab_games[clamp(data, 0, tab_games_len - 1)] + 1;
+	save.is_dirty = true;
+	// FUN's rows are its own: the page is built again when it comes or goes.
+	if (was_fun != setup_fun()) {
+		setup_rebuild(menu);
+	}
+}
+
+static void toggle_setup_fun(menu_t *menu, int data) {
+	save.menu_fun_mode = clamp(data, 0, menu_type == RACE_TYPE_SINGLE ? 3 : 1);
+	save.is_dirty = true;
+}
+
+static void toggle_setup_fun_laps(menu_t *menu, int data) {
+	save.fun_laps = fun_laps_by_row[clamp(data, 0, 3)];
 	save.is_dirty = true;
 }
 
@@ -2164,16 +2208,33 @@ static void toggle_setup_field(menu_t *menu, int data) {
 static void button_setup_go(menu_t *menu, int data) {
 	int mode = setup_play_mode();
 	bool vector = (mode & 2) != 0;
+	bool fun = setup_fun();
 	g.rules_game = clamp(save.menu_rules_game, 1, 3);
 	if (!race_game_available(g.rules_game - 1)) {
 		g.rules_game = 1;
+	}
+	// FUN: the mode is the look (CARTOON or VECTRON), there is no zone, and
+	// the class is FUN's own; the class the other rule sets race is kept
+	// aside and put back when one of them is chosen again.
+	if (fun) {
+		// HUNT, FUN's battle, is rules value 5: a single race only.
+		g.rules_game = (menu_type == RACE_TYPE_SINGLE && save.menu_fun_mode >= 2) ? 5 : 4;
+		mode = 0;
+		vector = (save.menu_fun_mode & 1) != 0;
+		if (setup_plain_class < 0) {
+			setup_plain_class = g.race_class;
+		}
+		g.race_class = save.has_rapier_class ? clamp(save.fun_class, 0, NUM_SPEED_CLASSES - 1) : RACE_CLASS_VENOM;
+	}
+	else if (setup_plain_class >= 0) {
+		g.race_class = setup_plain_class;
 	}
 	g.race_type = menu_type == RACE_TYPE_SINGLE && (mode & 1) ? RACE_TYPE_ZONE : menu_type;
 	g.highscore_tab = g.race_type == RACE_TYPE_TIME_TRIAL ? HIGHSCORE_TAB_TIME_TRIAL : HIGHSCORE_TAB_RACE;
 	g.field_mix = menu_field_mix && tab_games_len > 1 && !RACE_SOLO();
 	// The vector look is the CINEMATIC tier's: choosing it chooses the tier,
 	// as F1 would.
-	if (vector && save.remaster != 2) {
+	if ((vector || fun) && save.remaster != 2) {
 		save.remaster = 2;
 		render_set_remaster(true);
 		render_set_cinematic(true);
@@ -2219,15 +2280,28 @@ static void page_setup_draw(menu_t *menu, int data) {
 	int row = setup_rows[clamp(page->index, 0, setup_rows_len - 1)];
 	int rules = clamp(save.menu_rules_game, 1, 3) - 1;
 	int mode = setup_play_mode();
+	bool fun = setup_fun();
+	if (fun) {
+		rules = 3;
+		mode = 0;
+	}
 	switch (row) {
 		case SETUP_LAPS:
+			if (fun) {
+				setup_line(save.fun_laps == 1 ? "TWO LAPS. A SPRINT" : save.fun_laps == 2 ? "FOUR LAPS" : save.fun_laps == 3 ? "FIVE LAPS" : "THREE LAPS", -44);
+				break;
+			}
 			setup_line(save.laps4 == 2 ? "FIVE LAPS. ITS OWN RACE RECORDS" : save.laps4 == 1 ? "FOUR LAPS. ITS OWN RACE RECORDS" : "THREE LAPS", -44);
 			break;
 		case SETUP_CLASS:
 			setup_line(g.race_class == RACE_CLASS_VENOM_PLUS ? "VENOM+. RAPIER THRUST. A TOP SPEED BETWEEN" : g.race_class == RACE_CLASS_PHANTOM ? "PHANTOM. THE FASTEST CLASS" : g.race_class == RACE_CLASS_RAPIER ? "RAPIER. THE FASTER CLASS" : "VENOM. THE FIRST CLASS", -44);
 			break;
 		case SETUP_RULES:
-			if (rules == 0) {
+			if (rules == 3) {
+				setup_line("SPIN-OUTS. NO ELIMINATION. QUICK RESCUE", -44);
+				setup_line("ITEMS BY PLACE. AIRBRAKE BOOST", -32);
+			}
+			else if (rules == 0) {
 				setup_line("ROCKETS. MISSILES. MINES. THE SHIELD. NO ENERGY TO LOSE", -44);
 				setup_line("THE 1995 SPEEDO AND WEAPON ICONS", -32);
 			}
@@ -2241,7 +2315,15 @@ static void page_setup_draw(menu_t *menu, int data) {
 			}
 			break;
 		case SETUP_PLAY:
-			if (mode & 1) {
+			if (fun) {
+				setup_line((save.menu_fun_mode & 1) ? "VECTRON. NEON LINES ON BLACK. ALWAYS AT NIGHT" : "CARTOON. BOLD COLOUR", -44);
+				if (menu_type == RACE_TYPE_SINGLE && save.menu_fun_mode >= 2) {
+					setup_line("HUNT. THREE CELLS EACH. THREE MINUTES", -32);
+					setup_line("A HIT COSTS A CELL. LAST SHIP FLYING WINS", -20);
+				}
+				setup_line("ELEVEN RIVALS. NOBODY IS EVER OUT", -32);
+			}
+			else if (mode & 1) {
 				setup_line("ZONE. ALONE ON THE CIRCUIT. THE SPEED CLIMBS", -44);
 				setup_line("UNTIL YOUR ENERGY IS GONE", -32);
 			}
@@ -2285,20 +2367,34 @@ static void page_setup_init(menu_t *menu) {
 		g.race_class = RACE_CLASS_VENOM;
 	}
 	bool modern = menu_modern();
-	menu_page_add_toggle(page, race_class_order(g.race_class), modern ? "CLASS" : "RACING CLASS", opts_setup_class, save.has_rapier_class ? NUM_SPEED_CLASSES : 1, toggle_setup_class);
+	bool fun_ok = fun_available();
+	if (save.menu_rules_game == 4 ? !fun_ok : (save.menu_rules_game < 1 || !race_game_available(save.menu_rules_game - 1))) {
+		save.menu_rules_game = 1;
+	}
+	bool fun = setup_fun();
+	int shown_class = fun ? clamp(save.fun_class, 0, NUM_SPEED_CLASSES - 1) : setup_plain_class >= 0 ? setup_plain_class : g.race_class;
+	if (!save.has_rapier_class) {
+		shown_class = RACE_CLASS_VENOM;
+	}
+	menu_page_add_toggle(page, race_class_order(shown_class), modern ? "CLASS" : "RACING CLASS", opts_setup_class, save.has_rapier_class ? NUM_SPEED_CLASSES : 1, toggle_setup_class);
 	setup_rows[setup_rows_len++] = SETUP_CLASS;
 
 	for (int i = 0; i < tab_games_len; i++) {
 		opts_setup_rules[i] = game_short[tab_games[i]];
 	}
-	if (save.menu_rules_game < 1 || !race_game_available(save.menu_rules_game - 1)) {
-		save.menu_rules_game = 1;
+	if (fun_ok) {
+		opts_setup_rules[tab_games_len] = "ARCADE";   // the rules the code calls FUN (renamed 3 Dec)
 	}
-	menu_page_add_toggle(page, tab_of_game(save.menu_rules_game - 1), modern ? "RULES" : menu_type == RACE_TYPE_TIME_TRIAL ? "RULES AND HUD" : "WEAPONS AND HUD", opts_setup_rules, tab_games_len, toggle_setup_rules);
+	menu_page_add_toggle(page, fun ? tab_games_len : tab_of_game(save.menu_rules_game - 1), modern ? "RULES" : menu_type == RACE_TYPE_TIME_TRIAL ? "RULES AND HUD" : "WEAPONS AND HUD", opts_setup_rules, tab_games_len + (fun_ok ? 1 : 0), toggle_setup_rules);
 	setup_rows[setup_rows_len++] = SETUP_RULES;
 
 	int mode = setup_play_mode();
-	if (menu_type == RACE_TYPE_SINGLE) {
+	if (fun) {
+		bool single = menu_type == RACE_TYPE_SINGLE;
+		menu_page_add_toggle(page, single ? clamp(save.menu_fun_mode, 0, 3) : (save.menu_fun_mode & 1), single ? (modern ? "MODE" : "PLAY MODE") : "LOOK", single ? opts_setup_fun : opts_setup_fun_look, single ? 4 : 2, toggle_setup_fun);
+		setup_rows[setup_rows_len++] = SETUP_PLAY;
+	}
+	else if (menu_type == RACE_TYPE_SINGLE) {
 		menu_page_add_toggle(page, mode, modern ? "MODE" : "PLAY MODE", opts_setup_play, vector_available() ? 4 : 2, toggle_setup_play);
 		setup_rows[setup_rows_len++] = SETUP_PLAY;
 	}
@@ -2311,7 +2407,11 @@ static void page_setup_init(menu_t *menu) {
 		setup_rows[setup_rows_len++] = SETUP_FIELD;
 	}
 	// LAPS (GRID_12 session 3): three, four or five, every class (21 Nov).
-	if (menu_type != RACE_TYPE_TIME_TRIAL) {
+	if (menu_type != RACE_TYPE_TIME_TRIAL && fun) {
+		menu_page_add_toggle(page, fun_laps_row[clamp(save.fun_laps, 0, 3)], "LAPS", opts_setup_fun_laps, 4, toggle_setup_fun_laps);
+		setup_rows[setup_rows_len++] = SETUP_LAPS;
+	}
+	else if (menu_type != RACE_TYPE_TIME_TRIAL) {
 		menu_page_add_toggle(page, clamp(save.laps4, 0, 2), "LAPS", opts_setup_laps, 3, toggle_setup_laps);
 		setup_rows[setup_rows_len++] = SETUP_LAPS;
 	}
@@ -2324,6 +2424,16 @@ static void page_setup_init(menu_t *menu) {
 }
 
 
+
+// The setup page built again where it stands (the RULES row changed which
+// rows there are), the cursor kept on its row.
+static void setup_rebuild(menu_t *menu) {
+	int index = menu->pages[menu->index].index;
+	menu_pop(menu);
+	page_setup_init(menu);
+	menu_page_t *page = &menu->pages[menu->index];
+	page->index = clamp(index, 0, page->entries_len - 1);
+}
 
 // -----------------------------------------------------------------------------
 // Racing class (the harness's chain)
@@ -2473,7 +2583,13 @@ static void page_pilot_init(menu_t *menu) {
 	page->title_anchor = UI_POS_TOP | UI_POS_CENTER;
 	page->items_pos = vec2i(0, -110);
 	page->items_anchor = UI_POS_BOTTOM | UI_POS_CENTER;
-	for (int i = 0; i < len(def.teams[g.team].pilots); i++) {
+	// The first two seats only: a team's third pilot (8-11) is a rival's seat
+	// in a field of twelve and is not on the grid at all in a field of eight,
+	// so it was never the player's to choose (found 3 Dec).
+	for (int i = 0; i < len(def.teams[g.team].pilots) && i < 2; i++) {
+		if (def.teams[g.team].pilots[i] >= BASE_PILOTS) {
+			continue;
+		}
 		menu_page_add_button(page, def.teams[g.team].pilots[i], def.pilots[def.teams[g.team].pilots[i]].name, button_pilot_select);
 	}
 	if (menu_modern()) {
@@ -3192,6 +3308,10 @@ static void page_series_init(menu_t *menu) {
 		series_rows_first = 1;
 	}
 	for (int i = 0; i < RACE_SERIES; i++) {
+		// FUN races its six cups; every other rule set its championships.
+		if ((i >= RACE_SERIES_CUPS) != (save.menu_rules_game == 4)) {
+			continue;
+		}
 		if (race_series_available(i)) {
 			menu_page_add_button(page, i, (char *)race_series_name(i), button_series_select);
 		}
@@ -3624,7 +3744,9 @@ static void page_race_settings_init(menu_t *menu) {
 	menu_page_add_heading(page, "ASSISTS");
 	row_toggle(page, save.start_boost_easy != 0, "START BOOST", opts_start_boost, len(opts_start_boost), toggle_start_boost);
 	row_toggle(page, save.rewind != 0, "REWIND", opts_off_on, len(opts_off_on), toggle_rewind);
-	row_toggle(page, save.slipstream != 0, "SLIPSTREAM", opts_off_on, len(opts_off_on), toggle_slipstream);
+	if (!SLIPSTREAM_PARKED) {
+		row_toggle(page, save.slipstream != 0, "SLIPSTREAM", opts_off_on, len(opts_off_on), toggle_slipstream);
+	}
 	row_toggle(page, save.mag_cushion, "MAG CUSHION", opts_off_on, len(opts_off_on), toggle_mag_cushion);
 	row_toggle(page, save.autopilot_pro, "AUTOPILOT", opts_autopilot, len(opts_autopilot), toggle_autopilot_pro);
 	row_toggle(page, clamp(save.pilot_pace, 0, 3), "PILOT PACE", opts_pilot_pace, len(opts_pilot_pace), toggle_pilot_pace);
@@ -3750,10 +3872,66 @@ static void page_settings_init(menu_t *menu) {
 	row_button(page, SET_AUDIO, "AUDIO", button_settings);
 }
 
-enum { FRONT_RACE, FRONT_REPLAYS, FRONT_TIMES, FRONT_OPTIONS, FRONT_QUIT };
+enum { FRONT_RACE, FRONT_REPLAYS, FRONT_TIMES, FRONT_OPTIONS, FRONT_QUIT, FRONT_FUN };
+
+// FUN'S FRONT DOOR (session 13): FUN RACE goes into the race pages with RULES
+// already on FUN; MISSIONS lists the thirty cards with the medal each has.
+static void button_fun_race(menu_t *menu, int data) {
+	(void)data;
+	save.menu_rules_game = 4;
+	save.is_dirty = true;
+	button_start_game(menu, 0);
+}
+
+static void button_mission(menu_t *menu, int data) {
+	(void)menu;
+	race_fun_mission_begin(data);
+	// A card is a CARTOON race: FUN's tier, and not the vector look.
+	if (save.remaster != 2) {
+		save.remaster = 2;
+		render_set_remaster(true);
+		render_set_cinematic(true);
+	}
+	if (save.vector_look) {
+		save.vector_look = false;
+		render_set_vector_look(false);
+	}
+	save.is_dirty = true;
+	game_set_scene(GAME_SCENE_RACE);
+}
+
+static void page_missions_init(menu_t *menu) {
+	static char names[FUN_MISSIONS][64], goals[FUN_MISSIONS][96];
+	static const char *medal[4] = {"-", "BRONZE", "SILVER", "GOLD"};
+	menu_page_t *page = menu_push(menu, "MISSIONS", NULL);
+	flags_set(page->layout_flags, MENU_VERTICAL | MENU_FIXED | MENU_LIST);
+	for (int i = 0; i < FUN_MISSIONS; i++) {
+		// The medal a card has rides in its label (a button row draws no value).
+		int have = save.fun_medals[i] <= 3 ? save.fun_medals[i] : 0;
+		snprintf(names[i], sizeof(names[i]), have ? "%s   %s" : "%s", race_fun_mission_name(i), medal[have]);
+		snprintf(goals[i], sizeof(goals[i]), "%s", race_fun_mission_goal(i));
+		menu_page_add_button(page, i, names[i], button_mission);
+		menu_entry_hint(page, goals[i]);
+	}
+}
+
+static void button_fun_missions(menu_t *menu, int data) {
+	(void)data;
+	page_missions_init(menu);
+}
+
+static void page_fun_init(menu_t *menu) {
+	menu_page_t *page = menu_push(menu, "ARCADE", NULL);
+	flags_set(page->layout_flags, MENU_VERTICAL | MENU_FIXED | MENU_LIST);
+	menu_page_add_button(page, 0, "ARCADE RACE", button_fun_race);
+	menu_entry_hint(page, "RACES, CUPS AND HUNT BATTLES UNDER THE ARCADE RULES");
+	menu_page_add_button(page, 0, "MISSIONS", button_fun_missions);
+	menu_entry_hint(page, "THIRTY SHORT CARDS. BRONZE, SILVER AND GOLD");
+}
 
 static void button_front(menu_t *menu, int data) {
 	switch (data) {
+		case FRONT_FUN: page_fun_init(menu); break;
 		case FRONT_RACE: button_start_game(menu, 0); break;
 		case FRONT_REPLAYS: page_replays_init(menu); break;
 		case FRONT_TIMES: page_options_highscores_init(menu); break;
@@ -3771,6 +3949,7 @@ static void page_front_draw(menu_t *menu, int data) {
 		case FRONT_TIMES: preview_model(models.options.stopwatch, -400); break;
 		case FRONT_OPTIONS: preview_model(models.misc.options, -700); break;
 		case FRONT_QUIT: finder_draw(vec2(0.5, 0.0), vec3(0, 0, -700), system_cycle_time()); break;
+		case FRONT_FUN: preview_model(g.ships[0].model, -700); break;
 	}
 }
 
@@ -3779,6 +3958,10 @@ static void page_front_init(menu_t *menu) {
 	flags_set(page->layout_flags, MENU_VERTICAL | MENU_FIXED | MENU_LIST | MENU_LIST_LEFT);
 	// RACE first: a harness's Return presses start a race from the top row.
 	row_button(page, FRONT_RACE, "RACE", button_front);
+	if (fun_available()) {
+		menu_page_add_button(page, FRONT_FUN, "ARCADE", button_front);
+		menu_entry_hint(page, "KART RULES: SPIN-OUTS, ITEMS, CUPS, HUNT AND MISSIONS");
+	}
 	row_button(page, FRONT_REPLAYS, "REPLAYS", button_front);
 	row_button(page, FRONT_TIMES, "BEST TIMES", button_front);
 	row_button(page, FRONT_OPTIONS, "OPTIONS", button_front);
@@ -3808,6 +3991,7 @@ void main_menu_init(void) {
 	g.race_light = 0;
 	g.champ_series = 0;
 	g.champ_round = 0;
+	g.fun_mission = 0;
 	menu_xl = false;
 	uint32_t probe_len = 0;
 	uint8_t *probe = platform_load_asset_optional("wipeout2097/textures/wiptitle.tim", &probe_len);

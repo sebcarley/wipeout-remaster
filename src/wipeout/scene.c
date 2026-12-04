@@ -155,6 +155,8 @@ static void scene_draw_decals(void);
 void scene_move_oil_pump(Object *obj);
 void scene_update_aurora_borealis(void);
 static void scene_draw_forest(camera_t *camera);
+static void scene_fun_wake_reset(void);
+static void scene_fun_wake_update(void);
 static void scene_draw_near_trees(camera_t *camera);
 static void scene_draw_birds(camera_t *camera);
 static void scene_draw_city(camera_t *camera);
@@ -2339,6 +2341,7 @@ static void scene_draw_birds(camera_t *camera) {
 }
 
 void scene_load(const char *base_path, float sky_y_offset) {
+	scene_fun_wake_reset();
 	texture_list_t scene_textures = image_get_compressed_textures(get_path(base_path, "scene.cmp"));
 	scene_textures_start = scene_textures.start;
 	if (race_is_wo3()) {
@@ -2508,6 +2511,159 @@ bool scene_object_moves(Object *obj) {
 	return false;
 }
 
+// ---------------------------------------------------------------------------
+// FUN'S MOVING SCENERY (FUN_MODE.md; the author's pick 7 of the console-kart list:
+// "everything moves"). Under the FUN rules the world is never still: every
+// tree, bush and cactus sprite sways in a wind that travels across the
+// circuit, and SHAKES when a ship goes by; signs and billboards breathe and
+// bounce as the field passes. All of it is in what is drawn - a pure function
+// of the game clock and of where the ships have just been - so the shadow
+// prepass and the scene pass draw the same picture, and nothing the race
+// reads is touched. Where the ships have been is a short ring of samples, a
+// fifth of a second apart, kept 1.6 s.
+#define FUN_WAKE_MAX  96
+#define FUN_WAKE_STEP 0.2
+#define FUN_WAKE_LIFE 1.6f
+#define FUN_GUST_M    55.0f     // a passing ship shakes what stands within this of it
+#define FUN_WAKE_LEAD (0.35f * 0.47f)   // seconds, times a velocity's world units a second
+typedef struct { vec3_t pos; double t; float k; } fun_wake_t;
+static fun_wake_t fun_wake[FUN_WAKE_MAX];
+static int fun_wake_at = 0;
+static double fun_wake_last = -1.0e9;
+
+static void scene_fun_wake_reset(void) {
+	for (int i = 0; i < FUN_WAKE_MAX; i++) {
+		fun_wake[i].t = -1.0e9;
+	}
+	fun_wake_last = -1.0e9;
+	fun_wake_at = 0;
+}
+
+static void scene_fun_wake_update(void) {
+	if (race_fun_motion() <= 0.0f) {
+		return;
+	}
+	double now = system_time();
+	if (now - fun_wake_last < FUN_WAKE_STEP) {
+		return;
+	}
+	fun_wake_last = now;
+	for (int i = 0; i < NUM_PILOTS; i++) {
+		ship_t *s = &g.ships[i];
+		if (flags_not(s->flags, SHIP_VISIBLE)) {
+			continue;
+		}
+		float k = clamp(vec3_len(s->velocity) / 15000.0f, 0.0f, 1.0f);
+		if (k < 0.1f) {
+			continue;
+		}
+		// A little AHEAD of the ship (0.35 s of its flight), so what stands by
+		// the road starts to shake as it arrives, not as it leaves.
+		vec3_t ahead = vec3_add(s->position, vec3_mulf(s->velocity, FUN_WAKE_LEAD));
+		fun_wake[fun_wake_at] = (fun_wake_t){ .pos = ahead, .t = now, .k = k };
+		fun_wake_at = (fun_wake_at + 1) % FUN_WAKE_MAX;
+	}
+}
+
+// How hard the passing field is shaking a thing at p, 0-1.
+static float scene_fun_gust(vec3_t p) {
+	double now = system_time();
+	float reach = FUN_GUST_M * 140.0f, best = 0.0f;
+	for (int i = 0; i < FUN_WAKE_MAX; i++) {
+		float age = (float)(now - fun_wake[i].t);
+		if (age < 0.0f || age > FUN_WAKE_LIFE) {
+			continue;
+		}
+		float dx = p.x - fun_wake[i].pos.x, dz = p.z - fun_wake[i].pos.z, dy = p.y - fun_wake[i].pos.y;
+		float d2 = dx * dx + dz * dz;
+		if (d2 > reach * reach || fabsf(dy) > reach * 1.5f) {
+			continue;
+		}
+		float prox = 1.0f - sqrtf(d2) / reach;
+		prox = prox * prox * (3.0f - 2.0f * prox);
+		float v = prox * fun_wake[i].k * (1.0f - age / FUN_WAKE_LIFE) * fminf(age / 0.12f, 1.0f);
+		best = fmaxf(best, v);
+	}
+	return best;
+}
+
+// A sprite standing at `base`, `height` tall: how far its top leans (a share
+// of its height) and how its height stretches, now. False outside FUN.
+// `near` asks for the passing ships' shake as well as the wind.
+bool scene_fun_sprite_sway(vec3_t base, float height, bool near, float *lean, float *stretch) {
+	float m = race_fun_motion();
+	if (m <= 0.0f || !render_photoreal() || height <= 0.0f) {
+		return false;
+	}
+	float t = (float)system_time();
+	// The wind is a wave travelling across the circuit, 35 m a radian, so a
+	// stand of trees moves as a stand; each tree is a little out of step.
+	float w = (base.x * 0.6f + base.z * 0.8f) / (140.0f * 35.0f);
+	float h = sinf(base.x * 0.0123f + base.z * 0.0371f) * 3.14159f;
+	// A tall tree moves less for its height, or a 100 m palm whips metres.
+	float kh = m * clamp(2800.0f / height, 0.25f, 1.0f);
+	float l = 0.040f * sinf(t * 1.6f - w) + 0.016f * sinf(t * 3.7f - w * 2.3f + h);
+	float s = 0.015f * sinf(t * 2.3f - w * 1.3f + h);
+	if (near) {
+		float gust = scene_fun_gust(base);
+		if (gust > 0.0f) {
+			l += gust * 0.18f * sinf(t * 9.0f + h * 5.0f);
+			s += gust * 0.07f * sinf(t * 13.0f + h * 3.0f);
+		}
+	}
+	*lean = l * kh;
+	*stretch = 1.0f + s * kh;
+	return true;
+}
+
+// Signs and billboards: scenery that is plainly a sign by its name, and not
+// something another system places or lights each frame.
+static bool scene_fun_bouncer(Object *o) {
+	if (scene_object_moves(o)) {
+		return false;
+	}
+	for (int i = 0; i < start_booms_len; i++) {
+		if (start_booms[i] == o) {
+			return false;
+		}
+	}
+	for (int i = 0; i < xl_lights_len; i++) {
+		if (xl_lights[i] == o) {
+			return false;
+		}
+	}
+	for (int i = 0; i < wo3_boards_len; i++) {
+		if (wo3_things[wo3_boards[i]].obj == o) {
+			return false;
+		}
+	}
+	return scene_name_has(o->name, "bill") || scene_name_has(o->name, "board") || scene_name_has(o->name, "banner")
+		|| scene_name_has(o->name, "sign") || (o->name[0] == 'B' && o->name[1] == 'B');
+}
+
+// A sign's height, times this, about its own foot: a slow breath, and a
+// bounce as ships go by. Vertical only, so an upright face stays in its own
+// plane - the ray-traced world keeps the sign at rest, and a face that left
+// its plane would fall into its own shadow there.
+static bool scene_fun_bounce(Object *o, mat4_t *out) {
+	float m = race_fun_motion();
+	if (m <= 0.0f || !scene_fun_bouncer(o) || o->vertices_len <= 0
+		|| o->mat.m[0] != 1.0f || o->mat.m[5] != 1.0f || o->mat.m[10] != 1.0f) {
+		return false;
+	}
+	float foot = o->vertices[0].y;      // Y-down: the foot is the LARGEST y
+	for (int i = 1; i < o->vertices_len; i++) {
+		foot = fmaxf(foot, o->vertices[i].y);
+	}
+	float t = (float)system_time();
+	float h = sinf(o->origin.x * 0.0123f + o->origin.z * 0.0371f) * 3.14159f;
+	float sy = 1.0f + m * (0.018f * sinf(t * 2.2f + h) + scene_fun_gust(o->origin) * 0.09f * sinf(t * 8.0f + h * 3.0f));
+	*out = o->mat;
+	out->m[5] = sy;
+	out->m[13] = o->mat.m[13] + foot * (1.0f - sy);
+	return true;
+}
+
 void scene_init(void) {
 	scene_set_start_booms(0);
 	scene_xl_reset();
@@ -2522,6 +2678,7 @@ void scene_init(void) {
 }
 
 void scene_update(void) {
+	scene_fun_wake_update();
 	for (int i = 0; i < red_lights_len; i++) {
 		scene_pulsate_red_light(red_lights[i]);
 	}
@@ -2682,6 +2839,13 @@ void scene_draw(camera_t *camera) {
 			cam_dot < r && 
 			dist_sq < (reach * reach)
 		) {
+			// FUN: a sign bounces (scene_fun_bounce) - its matrix for this draw
+			// and everything drawn with it, put back below.
+			mat4_t fun_keep = object->mat, fun_mat;
+			bool fun_bounced = lit && scene_fun_bounce(object, &fun_mat);
+			if (fun_bounced) {
+				object->mat = fun_mat;
+			}
 			bool screen = feed_on && screens_len > 0;
 			if (screen) {
 				scene_screen_feed(object, feed_clock);
@@ -2750,6 +2914,9 @@ void scene_draw(camera_t *camera) {
 				if (wo3_things[wo3_boards[i]].obj == object) {
 					scene_draw_wo3_board(object);
 				}
+			}
+			if (fun_bounced) {
+				object->mat = fun_keep;
 			}
 		}
 		object = object->next;
@@ -4288,7 +4455,16 @@ static void scene_draw_forest(camera_t *camera) {
 			float f = fs * fs * (3.0f - 2.0f * fs);
 			col.a = (uint8_t)clamp((1.0f - f) * 255.0f, 1.0f, 254.0f);
 		}
+		// FUN: it sways, and shakes as the field goes by (within 300 m of the eye).
+		float lean, stretch;
+		bool sway = scene_fun_sprite_sway(t->base, th, d2 < 42000.0f * 42000.0f, &lean, &stretch);
+		if (sway) {
+			render_set_sprite_sway(lean, stretch, false);
+		}
 		render_push_sprite(vec3(t->base.x, t->base.y - th * 0.5f, t->base.z), vec2i((int)tw, (int)th), col, t->tex);
+		if (sway) {
+			render_set_sprite_sway(0.0f, 1.0f, false);
+		}
 	}
 	render_set_effect(0, 0, 0);
 	forest_drawn = drawn;
@@ -5475,6 +5651,7 @@ static bool scene_sprite_on_road(float x, float base, float land, float z, float
 	return false;
 }
 
+static void scene_trees_into_world(int circuit);
 static void scene_ground_sprites(int circuit) {
 	const content_pack_t *pack = content_pack_for_circuit(circuit);
 	if (!pack || (!pack->forest_conifer && !pack->forest_broadleaf)) {
@@ -5571,6 +5748,112 @@ static void scene_ground_sprites(int circuit) {
 	}
 }
 
+// THE TREES CAST SHADOWS (LIGHT_POLISH.md step 2, 1 Dec). The forest's sprites
+// and the scenery's own tree sprites were in no ray structure, so at a low sun
+// a wooded hill threw no shadow on the meadow below it and no shaft lit the
+// air between its trees. Each tree within FOREST_RAY_M of the road becomes two
+// crossed cards of its own texture, turned by a hash of its place, appended to
+// the world after the terrain (render_set_world_cards), every card cut out by
+// its texels' alpha - the test that already makes a lattice cast a lattice. So
+// the sun's shadow and the mirror see a tree's shape; the AO, the air's shadow
+// and the GI bake see the cards whole. The drawn sprite faces the camera and
+// the card does not: nobody can tell the shape of a tree's shadow from the
+// angle of a card. WIPEOUT_FOREST_RAYS=m sets the reach (0 none).
+#define FOREST_RAY_M      700.0f
+#define FOREST_RAY_TREES  50000
+
+static void tree_cards(tris_t *out, uint16_t *tex, int *n, vec3_t base, float w, float h, uint16_t texture, rgba_t col, uint32_t seed) {
+	vec2i_t ts = render_texture_size(texture);
+	float a0 = (float)(seed % 1000u) * (3.14159265f / 1000.0f);
+	for (int c = 0; c < 2; c++) {
+		float a = a0 + c * 1.5707963f;
+		float dx = cosf(a) * w * 0.5f, dz = sinf(a) * w * 0.5f;
+		vec3_t p1 = vec3(base.x - dx, base.y - h, base.z - dz);
+		vec3_t p2 = vec3(base.x + dx, base.y - h, base.z + dz);
+		vec3_t p3 = vec3(base.x - dx, base.y, base.z - dz);
+		vec3_t p4 = vec3(base.x + dx, base.y, base.z + dz);
+		out[*n] = (tris_t){ .vertices = {
+			{ .pos = p1, .uv = {0, 0}, .color = col },
+			{ .pos = p2, .uv = {ts.x, 0}, .color = col },
+			{ .pos = p3, .uv = {0, ts.y}, .color = col },
+		}};
+		tex[(*n)++] = texture;
+		out[*n] = (tris_t){ .vertices = {
+			{ .pos = p3, .uv = {0, ts.y}, .color = col },
+			{ .pos = p2, .uv = {ts.x, 0}, .color = col },
+			{ .pos = p4, .uv = {ts.x, ts.y}, .color = col },
+		}};
+		tex[(*n)++] = texture;
+	}
+}
+
+static bool tree_near_road(vec3_t p, float reach2) {
+	for (int i = 0; i < g.track.section_count; i++) {
+		vec3_t c = g.track.sections[i].center;
+		float dx = c.x - p.x, dz = c.z - p.z;
+		if (dx * dx + dz * dz < reach2) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void scene_trees_into_world(int circuit) {
+	const content_pack_t *pack = content_pack_for_circuit(circuit);
+	float reach_m = FOREST_RAY_M;
+	if (getenv("WIPEOUT_FOREST_RAYS")) {
+		reach_m = (float)atof(getenv("WIPEOUT_FOREST_RAYS"));
+	}
+	if (!pack || reach_m <= 0.0f || !render_photoreal() || g.track.section_count <= 0) {
+		return;
+	}
+	double t0 = platform_now();
+	float reach2 = reach_m * TERRAIN_M * reach_m * TERRAIN_M;
+	tris_t *tris = malloc(sizeof(tris_t) * FOREST_RAY_TREES * 4);
+	uint16_t *tex = malloc(sizeof(uint16_t) * FOREST_RAY_TREES * 4);
+	int n = 0, from_forest = 0, from_scene = 0;
+	// The forest, as it is drawn (a CINEMATIC-only tree is not drawn while the
+	// near trees are parked).
+	for (int i = 0; i < forest_len && n / 4 < FOREST_RAY_TREES; i++) {
+		const forest_tree_t *t = &forest[i];
+		if (t->cine || !tree_near_road(t->base, reach2)) {
+			continue;
+		}
+		tree_cards(tris, tex, &n, t->base, t->w, t->h, t->tex, t->col, (uint32_t)i * 2654435761u);
+		from_forest++;
+	}
+	// The scenery's own tree sprites, where scene_ground_sprites put them.
+	for (Object *obj = scene_objects; obj && n / 4 < FOREST_RAY_TREES; obj = obj->next) {
+		if (!obj->sprite_drop) {
+			continue;
+		}
+		Prm poly = {.primitive = obj->primitives};
+		int k = 0;
+		for (int i = 0; i < obj->primitives_len && n / 4 < FOREST_RAY_TREES; i++) {
+			int16_t type = poly.primitive->type;
+			if (type == PRM_TYPE_TSPR || type == PRM_TYPE_BSPR) {
+				float drop = obj->sprite_drop[k++];
+				uint32_t hash = poly.spr->texture >= 0 ? image_texture_hash(poly.spr->texture) : 0;
+				if (drop < OBJECT_SPRITE_HIDDEN && hash && (hash == pack->forest_conifer || hash == pack->forest_broadleaf)) {
+					vec3_t v = obj->vertices[poly.spr->coord];
+					vec3_t b = vec3(obj->origin.x + v.x, obj->origin.y + v.y + (type == PRM_TYPE_TSPR ? poly.spr->height : 0) + drop, obj->origin.z + v.z);
+					if (tree_near_road(b, reach2)) {
+						rgba_t col = rgba(poly.spr->color.r, poly.spr->color.g, poly.spr->color.b, 255);
+						tree_cards(tris, tex, &n, b, poly.spr->width, poly.spr->height, poly.spr->texture, col, (uint32_t)(i + 7919 * from_scene) * 2246822519u);
+						from_scene++;
+					}
+				}
+			}
+			poly.ptr += object_primitive_size(type);
+		}
+	}
+	render_set_world_cards(tris, n, tex);
+	printf("trees: %d forest trees and %d scenery trees within %.0f m of the road into the ray structure, %d cards, %.0f ms\n",
+		from_forest, from_scene, reach_m, n, (platform_now() - t0) * 1000.0);
+	free(tris);
+	free(tex);
+}
+
 void scene_build_terrain(int circuit) {
 	const content_pack_t *pack = content_pack_for_circuit(circuit);
 	double t0 = platform_now();
@@ -5581,6 +5864,7 @@ void scene_build_terrain(int circuit) {
 		render_set_terrain_prepass(false);
 		scene_build_forest(circuit);
 		scene_build_fields_rocks(circuit);
+		scene_trees_into_world(circuit);
 		return;
 	}
 	int tex = content_terrain_texture(circuit);
@@ -5838,8 +6122,16 @@ void scene_build_terrain(int circuit) {
 				float fl = vec3_len(fn);
 				// Snow lies white: the push API's white texture, which no
 				// material replaces, so the vertex colour is its colour.
+				// The far peaks' snow is blended over the ground material per
+				// pixel now (render_set_terrain_snow; the shader's note): a
+				// texture chosen a triangle at a time made the snow line a
+				// row of teeth. WIPEOUT_TERRAIN_SNOW_EDGE=0 is that old rule.
+				static int snow_edge = -1;
+				if (snow_edge < 0) {
+					snow_edge = getenv("WIPEOUT_TERRAIN_SNOW_EDGE") ? atoi(getenv("WIPEOUT_TERRAIN_SNOW_EDGE")) : 1;
+				}
 				float sw = 0.0f;
-				for (int q = 0; q < 3; q++) {
+				for (int q = 0; q < 3 && !snow_edge; q++) {
 					sw += tris[k].vertices[q].color.r > 200 && tris[k].vertices[q].color.b > 200 ? 1.0f : 0.0f;
 				}
 				if (sw >= 2.0f && !pack->terrain_arctic) {
@@ -5882,6 +6174,10 @@ void scene_build_terrain(int circuit) {
 	render_set_terrain(tris, n, out.tex);
 	free(out.tex);
 	render_set_terrain_prepass(pack->valley_floor && autopilot_valley_floor());
+	{
+		const char *se = getenv("WIPEOUT_TERRAIN_SNOW_EDGE");
+		render_set_terrain_snow(!pack->terrain_arctic && !(se && atoi(se) == 0));
+	}
 	free(tris);
 	free(v);
 	free(risen);
@@ -5893,6 +6189,7 @@ void scene_build_terrain(int circuit) {
 	scene_build_forest(circuit);
 	scene_build_fields_rocks(circuit);
 	scene_ground_sprites(circuit);
+	scene_trees_into_world(circuit);
 	scene_debug_sprites_by_section();
 	scene_build_decals();
 }

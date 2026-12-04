@@ -7,6 +7,121 @@
 #include "../autopilot.h"
 #include "race.h"
 
+// FUN'S CARTOON LOOKS (FUN_MODE.md 4.6; the author, 29 Nov: "two or three distinct
+// options for this cartoon look", then his picks of which three and a night
+// that is "lifted and colourful"). Each is the CINEMATIC tier restyled, by the
+// RULES and not by the save: the circuit's own grade multiplied, the finished
+// picture treated (render_set_cartoon), the exposure and the glow moved.
+//   BOLD   bold and bright: colour pushed hard, shadows opened, a light
+//          stepping of the shading.
+//   INK    comic ink: the picture in five flat bands with a dark line at
+//          every silhouette and crease.
+//   TOY    toy / pastel: soft, pale and low in contrast, a little glow.
+// The night of all three is exposed two stops over a CINEMATIC night, keeps
+// most of its colour (the day-for-night grade at a third) and has half as
+// much moonlit fill again. PROVISIONAL numbers: the author picks from the sheets.
+// WIPEOUT_FUN_LOOK=1-3 chooses one of those, 5 COMIC (the default); WIPEOUT_FUN_CARTOON=saturation,contrast,
+// bands,mix replaces a look's first four numbers.
+typedef struct {
+	const char *name;
+	float saturation, contrast;   // times the circuit's grade's
+	float shadow[3];              // times its shadow tint, r g b (over 1 opens the shade)
+	float bands, mix, ink, ink_width, pastel;
+	float ev_day, ev_night;       // added to the exposure (negative is brighter)
+	float glow;                   // times the circuit's glow
+	float night_grade, night_fill;
+	float day_fill, mip, rim;     // render.h, RENDER_CARTOON_DAY_FILL, _MIP, _RIM
+	bool sky;                     // its own sky: clean air and fat cumulus (content_set_fun_look)
+} fun_look_t;
+#define FUN_LOOKS 6
+static const fun_look_t fun_looks[FUN_LOOKS] = {
+	{.name = "BOLD", .saturation = 1.70f, .contrast = 1.12f, .shadow = {1.4f, 1.4f, 1.4f}, .bands = 12, .mix = 0.5f,
+		.ev_day = -0.45f, .ev_night = -2.0f, .glow = 1.0f, .night_grade = 0.35f, .night_fill = 1.5f},
+	{.name = "INK", .saturation = 1.30f, .contrast = 1.05f, .shadow = {1.15f, 1.15f, 1.15f}, .bands = 5, .mix = 1.0f, .ink = 1.0f, .ink_width = 2.0f,
+		.ev_day = -0.20f, .ev_night = -2.0f, .glow = 0.8f, .night_grade = 0.35f, .night_fill = 1.5f},
+	// (TOY first lifted a fifth toward white at 0.9 saturation and read as
+	// fog: a pastel is a BRIGHT colour, so it is brighter and keeps its hue.)
+	{.name = "TOY", .saturation = 1.20f, .contrast = 0.84f, .shadow = {1.5f, 1.5f, 1.5f}, .pastel = 0.13f,
+		.ev_day = -0.70f, .ev_night = -2.4f, .glow = 1.4f, .night_grade = 0.30f, .night_fill = 1.6f},
+	// COMIC (The author's pick from the first sheets, 29 Nov: "a mix of bold and ink
+	// ... smoother lines for ink, and not such a heavy obscuring black but i
+	// quite like the posterisation ... bold ever so lightly toned down - see
+	// how it kills the THEY'RE HERE text on Altima"): BOLD's colour and tone a
+	// step back, INK's bands, and the ink as a soft dark line, not a black one.
+	// (The ink first came out at 0.62 and one texel: too faint to read at
+	// native size. Its reach is in output pixels now.)
+	{.name = "COMIC", .saturation = 1.48f, .contrast = 1.08f, .shadow = {1.3f, 1.3f, 1.3f}, .bands = 6, .mix = 0.9f, .ink = 0.85f, .ink_width = 1.6f,
+		.ev_day = -0.30f, .ev_night = -1.5f, .glow = 0.9f, .night_grade = 0.35f, .night_fill = 1.5f},
+	// POP (the author, 29 Nov, of what a console kart racer's look is made of:
+	// coloured shadows, a clean sky with fat clouds, colour before texture, a
+	// rim of light on the ships, and "happy to reconsider ink"). COMIC's
+	// colour with: the shade opened and turned blue-violet (the grade's
+	// shadow tint, and half as much sky light again in the shade), the
+	// scene's textures a step and a half softer, a rim of light inside each
+	// ship's outline, its own sky, and NO ink line.
+	{.name = "POP", .saturation = 1.50f, .contrast = 1.06f, .shadow = {1.25f, 1.40f, 2.00f}, .bands = 8, .mix = 0.7f,
+		.ev_day = -0.35f, .ev_night = -1.6f, .glow = 1.1f, .night_grade = 0.35f, .night_fill = 1.6f,
+		.day_fill = 1.5f, .mip = 1.5f, .rim = 0.6f, .sky = true},
+	// POP INK: POP with COMIC's line at a little over half strength, to judge
+	// the two side by side.
+	{.name = "POP INK", .saturation = 1.50f, .contrast = 1.06f, .shadow = {1.25f, 1.40f, 2.00f}, .bands = 8, .mix = 0.7f, .ink = 0.5f, .ink_width = 1.6f,
+		.ev_day = -0.35f, .ev_night = -1.6f, .glow = 1.1f, .night_grade = 0.35f, .night_fill = 1.6f,
+		.day_fill = 1.5f, .mip = 1.5f, .rim = 0.6f, .sky = true},
+};
+#define FUN_LOOK_DEFAULT 5   // POP INK (the author, 29 Nov, of the POP sheets: "POP with light ink line"); COMIC is 3, POP without ink 4
+
+static const fun_look_t *fun_look_now(void) {
+	int index = autopilot_fun_look(FUN_LOOK_DEFAULT);
+	return (race_fun_rules() && !save.vector_look && index >= 0) ? &fun_looks[clamp(index, 0, FUN_LOOKS - 1)] : NULL;
+}
+
+bool content_fun_cartoon(void) {
+	return fun_look_now() != NULL && render_photoreal();
+}
+
+// FUN's CARTOON ROAD (FUN_TRACK_SURFACE.md; the author's picks, 30 Nov: a deck
+// colour per circuit, the 1995 markings only, painted arrows, kerbs and
+// studs in the circuit's colours). Linear albedo, by race_track_id(): the
+// deck mid-dark so markings and arrows read on it; the kerb a saturated
+// colour and a light one. WIPEOUT_FUN_ROAD=0 keeps the photoreal road.
+typedef struct { float deck[3], kerb_a[3], kerb_b[3]; } fun_road_t;
+static const fun_road_t fun_roads[23] = {
+	// WipEout: Altima, Karbonis, Terramax, Korodera, Arridos, Silverstream, Firestar
+	{ {0.085f, 0.105f, 0.165f}, {0.08f, 0.25f, 0.75f}, {0.80f, 0.80f, 0.82f} },   // slate blue; blue and white
+	{ {0.110f, 0.120f, 0.100f}, {0.72f, 0.06f, 0.05f}, {0.82f, 0.80f, 0.76f} },   // moss grey; red and white
+	{ {0.090f, 0.100f, 0.115f}, {0.10f, 0.55f, 0.15f}, {0.82f, 0.82f, 0.80f} },   // charcoal; green and white
+	{ {0.110f, 0.080f, 0.060f}, {0.80f, 0.60f, 0.04f}, {0.05f, 0.05f, 0.05f} },   // soot brown; yellow and black
+	{ {0.200f, 0.160f, 0.115f}, {0.75f, 0.10f, 0.05f}, {0.85f, 0.70f, 0.20f} },   // warm sand-grey; red and yellow
+	{ {0.150f, 0.180f, 0.230f}, {0.05f, 0.40f, 0.80f}, {0.86f, 0.88f, 0.90f} },   // ice blue-grey; blue and white
+	{ {0.170f, 0.085f, 0.060f}, {0.85f, 0.35f, 0.04f}, {0.06f, 0.05f, 0.05f} },   // rust; orange and black
+	// 2097: Talon's Reach, Sagarmatha, Valparaiso, Phenitia Park, Gare d'Europa, Odessa Keys, Vostok Island, Spilskinanke
+	{ {0.090f, 0.075f, 0.110f}, {0.55f, 0.08f, 0.70f}, {0.82f, 0.80f, 0.84f} },
+	{ {0.140f, 0.150f, 0.170f}, {0.06f, 0.45f, 0.55f}, {0.86f, 0.86f, 0.88f} },
+	{ {0.120f, 0.105f, 0.075f}, {0.10f, 0.50f, 0.12f}, {0.85f, 0.65f, 0.10f} },
+	{ {0.100f, 0.120f, 0.090f}, {0.75f, 0.30f, 0.05f}, {0.84f, 0.82f, 0.78f} },
+	{ {0.080f, 0.080f, 0.100f}, {0.75f, 0.05f, 0.10f}, {0.80f, 0.80f, 0.82f} },
+	{ {0.095f, 0.085f, 0.080f}, {0.70f, 0.08f, 0.06f}, {0.10f, 0.20f, 0.60f} },
+	{ {0.090f, 0.110f, 0.120f}, {0.05f, 0.50f, 0.45f}, {0.84f, 0.84f, 0.86f} },
+	{ {0.110f, 0.090f, 0.120f}, {0.80f, 0.40f, 0.05f}, {0.30f, 0.08f, 0.55f} },
+	// WipEout 3
+	{ {0.090f, 0.110f, 0.140f}, {0.05f, 0.45f, 0.70f}, {0.84f, 0.84f, 0.86f} },
+	{ {0.100f, 0.100f, 0.105f}, {0.75f, 0.06f, 0.30f}, {0.84f, 0.82f, 0.84f} },
+	{ {0.120f, 0.100f, 0.080f}, {0.80f, 0.55f, 0.04f}, {0.08f, 0.08f, 0.08f} },
+	{ {0.085f, 0.095f, 0.120f}, {0.70f, 0.10f, 0.05f}, {0.82f, 0.82f, 0.84f} },
+	{ {0.100f, 0.115f, 0.100f}, {0.10f, 0.55f, 0.20f}, {0.84f, 0.84f, 0.80f} },
+	{ {0.090f, 0.085f, 0.110f}, {0.45f, 0.10f, 0.75f}, {0.84f, 0.82f, 0.86f} },
+	{ {0.110f, 0.100f, 0.090f}, {0.85f, 0.35f, 0.05f}, {0.84f, 0.84f, 0.82f} },
+	{ {0.080f, 0.100f, 0.110f}, {0.05f, 0.55f, 0.60f}, {0.06f, 0.06f, 0.08f} },
+};
+
+const float *content_fun_road_colour(int which) {
+	int id = race_track_id();
+	if (id < 0 || id >= 23) {
+		id = 0;
+	}
+	return which == 0 ? fun_roads[id].deck : which == 1 ? fun_roads[id].kerb_a : fun_roads[id].kerb_b;
+}
+
 // 140 units per metre (photoreal-world-scale). Rock repeats every three
 // metres, which at 2K is a 1.5 mm texel; the road follows PHOTOREAL.md 4's
 // 14.6 m repeat, which was authored against a measured 12 mm footprint per
@@ -1847,6 +1962,7 @@ static const content_pack_t firestar_pack = {
 	// THE INTERIORS (14 Nov): neon tubes along the walls of every roofed
 	// stretch, and steam from vents at the walls' feet.
 	.neon = 1.8f, .vents = 6,
+	.interior_darken = 1.5f, .interior_darken_night = 2.2f,
 	.town_glow = 10.0f,
 };
 
@@ -1919,6 +2035,36 @@ void content_set_weather(int circuit, int mode, uint32_t roll) {
 	weather_pack_circuit = circuit;
 	weather_mode_now = mode;
 	printf("content: weather %s on circuit %d\n", mode == 1 ? "DRY" : mode == 2 ? "RAIN" : "MIST", circuit);
+}
+
+// FUN'S OWN SKY (the author, 29 Nov: "different skies/clouds for the fun version").
+// A look that asks for one races a COPY of the circuit's pack, as a weather
+// choice does (above), with the air cleaned - a deep clear blue to a pale
+// horizon - and fat fair-weather cumulus overhead, which the look's bands
+// then flatten. Only a fair-weather circuit: one whose own weather is rain,
+// snow, a storm or thick smog keeps its sky, because that weather is the
+// circuit. Called from race_init after content_set_weather and before
+// content_apply; photoreal only.
+void content_set_fun_look(int circuit) {
+	const fun_look_t *look = fun_look_now();
+	if (!look || !look->sky) {
+		return;
+	}
+	const content_pack_t *now = content_pack_for_circuit(circuit);
+	if (!now || now->snowfall > 0.0f || now->rain || now->storm > 0.0f || now->indoor || now->dust > 300.0f) {
+		return;
+	}
+	if (weather_pack_circuit != circuit) {
+		weather_pack = *now;
+		weather_pack_circuit = circuit;
+	}
+	content_pack_t *w = &weather_pack;
+	w->haze = fminf(w->haze, 3.0f);
+	w->dust *= 0.2f;
+	w->cloud_kind = 2;
+	w->cloud_cover = 0.64f;   // (0.42 left the sky empty from the road: Terramax's own 0.6 shows a few)
+	w->mist *= 0.5f;
+	printf("content: FUN's own sky on circuit %d\n", circuit);
 }
 
 bool content_has_pack(int circuit) {
@@ -2732,11 +2878,65 @@ void content_apply(int circuit) {
 		}
 		render_set_hull_detail(1.0f, 1.0f, 1.0f, dust);
 	}
-	render_set_grade(pack && pack->grade[3] > 0.0f ? pack->grade : NULL,
-		pack && pack->grade_night[3] > 0.0f ? pack->grade_night : NULL);
+	// FUN'S CARTOON LOOK (fun_looks, above): CARTOON RACE only - VECTRON has
+	// none of it, and nor has any other rule set.
+	// (WIPEOUT_FUN_LOOK=4, harness only: FUN's race with no look, for a sheet's
+	// plain column.)
+	const fun_look_t *look_now = fun_look_now();
+	bool cartoon = look_now != NULL;
+	fun_look_t fl = look_now ? *look_now : fun_looks[0];
+	{
+		static const float neutral[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+		const float *day = pack && pack->grade[3] > 0.0f ? pack->grade : NULL;
+		const float *night = pack && pack->grade_night[3] > 0.0f ? pack->grade_night : NULL;
+		float fd[8], fn[8];
+		float first[4] = {fl.saturation, fl.contrast, fl.bands, fl.mix};
+		autopilot_fun_cartoon(first);
+		if (cartoon) {
+			memcpy(fd, day ? day : neutral, sizeof(fd));
+			memcpy(fn, night ? night : neutral, sizeof(fn));
+			for (int m = 0; m < 2; m++) {
+				float *gr = m ? fn : fd;
+				gr[3] *= first[1];
+				gr[7] *= first[0];
+				for (int k = 4; k < 7; k++) {
+					gr[k] *= fl.shadow[k - 4];
+				}
+			}
+			day = fd;
+			night = fn;
+			float look[RENDER_CARTOON_COUNT] = {
+				[RENDER_CARTOON_BANDS] = first[2], [RENDER_CARTOON_MIX] = first[3],
+				[RENDER_CARTOON_INK] = fl.ink, [RENDER_CARTOON_INK_WIDTH] = fl.ink_width,
+				[RENDER_CARTOON_PASTEL] = fl.pastel,
+				[RENDER_CARTOON_NIGHT_GRADE] = fl.night_grade, [RENDER_CARTOON_NIGHT_FILL] = fl.night_fill,
+				[RENDER_CARTOON_DAY_FILL] = fl.day_fill, [RENDER_CARTOON_MIP] = fl.mip, [RENDER_CARTOON_RIM] = fl.rim,
+			};
+			render_set_cartoon(look, RENDER_CARTOON_COUNT);
+			if (autopilot_fun_number("WIPEOUT_FUN_ROAD", 1.0f) > 0.0f) {
+				render_set_cartoon_road(content_fun_road_colour(0), content_fun_road_colour(1), content_fun_road_colour(2), 1.05f * 140.0f);
+			}
+			else {
+				render_set_cartoon_road(NULL, NULL, NULL, 0.0f);
+			}
+			// FUN's clouds DRIFT: eight times the circuit's wind (never under
+			// 40 m/s), so the cumulus and their shadows visibly cross the
+			// road. The clouds' own wind only - rain, snow, smoke and trees
+			// keep the pack's.
+			if (fl.sky && pack && pack->cloud_kind) {
+				render_set_clouds(pack->cloud_kind, pack->cloud_cover, fmaxf(pack->wind_mps * 8.0f, 40.0f), pack->wind_deg);
+			}
+			printf("fun: the CARTOON look is %s\n", fl.name);
+		}
+		else {
+			render_set_cartoon(NULL, 0);
+			render_set_cartoon_road(NULL, NULL, NULL, 0.0f);
+		}
+		render_set_grade(day, night);
+	}
 	road_dust_set(pack ? pack->road_dust : 0.0f, pack ? pack->road_dust_colour : NULL);
 	render_set_wetness(pack ? pack->wetness : 0.0f);
-	render_set_glow_scale(pack && pack->glow > 0.0f ? pack->glow : 1.0f);
+	render_set_glow_scale((pack && pack->glow > 0.0f ? pack->glow : 1.0f) * (cartoon ? fl.glow : 1.0f));
 	// An aurora rides the airglow's lane as a negative level.
 	render_set_night_sky(pack && pack->no_stars ? 0.0f : 1.0f,
 		pack ? (pack->night_aurora > 0.0f ? -pack->night_aurora : pack->night_airglow) * autopilot_airglow() : 0.0f,
@@ -2756,7 +2956,7 @@ void content_apply(int circuit) {
 	render_set_surface_hue(pack && pack->surface_hue);
 	render_set_baked_light(pack ? pack->baked_light : 0.0f, pack ? pack->baked_keep : 0.0f);
 	render_set_indoor(pack && pack->indoor);
-	render_set_exposure_bias(pack ? pack->exposure_bias : 0.0f, pack ? pack->exposure_bias_night : 0.0f);
+	render_set_exposure_bias((pack ? pack->exposure_bias : 0.0f) + (cartoon ? fl.ev_day : 0.0f), (pack ? pack->exposure_bias_night : 0.0f) + (cartoon ? fl.ev_night : 0.0f));
 	render_set_aerosol(pack && pack->aerosol_albedo[0] > 0.0f ? pack->aerosol_albedo : NULL,
 		pack && pack->ground_albedo[0] > 0.0f ? pack->ground_albedo : NULL, pack ? pack->aerosol_g : 0.0f);
 	if (!pack || !render_photoreal()) {

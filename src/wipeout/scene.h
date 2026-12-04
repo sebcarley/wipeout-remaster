@@ -15,6 +15,8 @@ Object *scene_get_objects(void);
 // load poses (the occluder soup, the renderer's acceleration structure) holds
 // these only approximately.
 bool scene_object_moves(Object *obj);
+// FUN's moving scenery (scene.c): a standing sprite's lean and stretch now.
+bool scene_fun_sprite_sway(vec3_t base, float height, bool near, float *lean, float *stretch);
 // The props that move, as ray-traced shadow casters: registered once per race,
 // after the world geometry (which clears the renderer's table), then placed at
 // their drawn pose by scene_draw every frame.

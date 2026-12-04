@@ -130,6 +130,15 @@ void droid_animate(droid_t *droid) {
 }
 
 // Draws and changes nothing, so it is safe to call twice in a frame.
+// FUN's MARSHAL (particle.c): the same model, set down wherever it is wanted.
+void droid_draw_marshal(mat4_t *mat) {
+	if (!droid_model) {
+		return;
+	}
+	droid_model->lit = render_photoreal();
+	object_draw(droid_model, mat);
+}
+
 void droid_draw(droid_t *droid) {
 	mat4_set_translation(&droid->mat, droid->position);
 	mat4_set_yaw_pitch_roll(&droid->mat, droid->angle);

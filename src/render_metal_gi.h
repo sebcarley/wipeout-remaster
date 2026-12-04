@@ -908,7 +908,7 @@ static const char *const MSL_GI = MSL_SOURCE(
 				int mat = int(mat_map.sample(map_samp, in.uv).r * 255.0 + 0.5) & ~64;
 				if (mat >= 128) {
 					/* A lamp texture on a surface, as game_shade decides it. */
-					float4 lp = mp.p[4 + (mat - 128)];
+					float4 lp = mp.p[MP_LAMP + (mat - 128)];
 					mat = int(((N.y < -0.5) ? lp.z : lp.y) + 0.5);
 				}
 				if (mat > 0 && mat < 56) {

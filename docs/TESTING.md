@@ -18,7 +18,8 @@ WIPEOUT_SHOT_DIR=/tmp/shots ./build-xcode/Debug/wipeout
 - `WIPEOUT_SEED` pins the simulation stream and `WIPEOUT_FIXED_DT` the frame
   tick, so two runs are comparable frame for frame.
 - Every setting has a `WIPEOUT_*` override; the full list with comments is at
-  the top of `src/autopilot.c`. **An unrecognised name is reported at boot:**
+  the top of `src/autopilot.c`, and every name is listed in
+  `src/autopilot_names.h`. **An unrecognised name is reported at boot:**
   read the `autopilot:` line.
 - A harness run never writes `save.dat`.
 - `WIPEOUT_HEADLESS=N` draws one frame in N for fast sweeps. Never for
